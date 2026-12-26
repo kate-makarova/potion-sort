@@ -691,6 +691,18 @@
     animation: arrive 0.6s ease-out both;
   }
   .finale-party figcaption { font: 700 0.85rem Cinzel, Georgia, serif; color: var(--gold); }
+  .card { position: relative; }
+  .dialog-close {
+    all: unset;
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-size: 1.6rem;
+    line-height: 1;
+    color: var(--ink-dim);
+    cursor: pointer;
+  }
+  .dialog-close:hover, .dialog-close:focus-visible { color: var(--gold); }
   .dialog-actions { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
   .sparkles { position: absolute; inset: 0; pointer-events: none; }
   .sparkle {
@@ -760,6 +772,7 @@
 
 <div id="stuck" role="dialog" aria-modal="true" aria-labelledby="stuck-title">
   <div class="card">
+    <button class="dialog-close" id="stuck-close" aria-label="Close">×</button>
     <h2 id="stuck-title">No way forward</h2>
     <p id="stuck-text"></p>
     <div class="dialog-actions" id="stuck-actions"></div>
@@ -931,51 +944,65 @@ function companionById(id) {
 
 /* ---------- rules ---------- */
 
-function topRun(bottle) {
-  if (!bottle.length) return null;
+// `h` is how many segments at the bottom of a bottle are still hidden. Hidden
+// segments count as no colour at all: a run stops at them, and a bottle with
+// any can't be complete.
+function topRun(bottle, h = 0) {
+  if (bottle.length <= h) return null;
   const color = bottle[bottle.length - 1];
   let count = 0;
-  for (let i = bottle.length - 1; i >= 0 && bottle[i] === color; i--) count++;
+  for (let i = bottle.length - 1; i >= h && bottle[i] === color; i--) count++;
   return { color, count };
 }
 
-function isComplete(bottle) {
-  return bottle.length === BOTTLE_CAP && bottle.every(p => p === bottle[0]);
+function isComplete(bottle, h = 0) {
+  return h === 0 && bottle.length === BOTTLE_CAP && bottle.every(p => p === bottle[0]);
 }
 
 // A corked bottle can only be opened to pour into the flask, so only corked
 // bottles of the target potion can be picked up.
-function isSealed(bottle) {
-  return isComplete(bottle) && bottle[0] !== target;
+function isSealed(bottle, h = 0) {
+  return isComplete(bottle, h) && bottle[0] !== target;
 }
 
 // Complete bottles are corked: nothing pours out of them into other bottles.
-function pourAmount(src, dst) {
-  const run = topRun(src);
+function pourAmount(src, dst, h = 0) {
+  const run = topRun(src, h);
   const space = BOTTLE_CAP - dst.length;
-  if (!run || space === 0 || isComplete(src)) return 0;
+  if (!run || space === 0 || isComplete(src, h)) return 0;
   if (dst.length && dst[dst.length - 1] !== run.color) return 0;
   return Math.min(run.count, space);
 }
 
-function flaskPourAmount(src, fill) {
-  const run = topRun(src);
+function flaskPourAmount(src, fill, h = 0) {
+  const run = topRun(src, h);
   if (!run || run.color !== target) return 0;
   return Math.min(run.count, flaskTotal - fill);
 }
 
-// A potion is sorted when every bottle holding it holds nothing else, and at
-// most one of those bottles is part-full (drinking can leave a short count).
-function isSorted(bottles, potion) {
-  const holding = bottles.filter(b => b.includes(potion));
-  return holding.every(b => b.every(p => p === potion)) &&
-    holding.filter(b => b.length < BOTTLE_CAP).length <= 1;
+// A potion is sorted when every bottle holding it is fully visible and holds
+// nothing else, and at most one of those bottles is part-full (drinking can
+// leave a short count).
+function isSorted(bottles, hidden, potion) {
+  const holding = bottles.flatMap((b, i) => b.includes(potion) ? [{ b, h: hidden[i] }] : []);
+  return holding.every(({ b, h }) => h === 0 && b.every(p => p === potion)) &&
+    holding.filter(({ b }) => b.length < BOTTLE_CAP).length <= 1;
 }
 
-function isWon(bottles, fill) {
+function isWon(bottles, hidden, fill) {
   return target
     ? fill === flaskTotal
-    : Object.keys(POTIONS).every(p => isSorted(bottles, p));
+    : Object.keys(POTIONS).every(p => isSorted(bottles, hidden, p));
+}
+
+function initialHidden(bottles) {
+  return bottles.map(b => level.visibleTop ? Math.max(0, b.length - level.visibleTop) : 0);
+}
+
+// What stays hidden in a bottle: a segment shows once fewer than `visibleTop`
+// segments sit above it, and never hides again.
+function hiddenAfter(bottle, h) {
+  return level.visibleTop ? Math.min(h, Math.max(0, bottle.length - level.visibleTop)) : 0;
 }
 
 // Locks are { index, color, open }. A closed bottle can't be seen or touched.
@@ -985,18 +1012,18 @@ function isClosed(locks, i) {
 
 // Each closed lock opens once some open bottle of its colour is full; it then
 // stays open.
-function openLocks(bottles, locks) {
+function openLocks(bottles, hidden, locks) {
   return locks.map(lock => lock.open ? lock : {
     ...lock,
-    open: bottles.some((b, i) => !isClosed(locks, i) && isComplete(b) && b[0] === lock.color),
+    open: bottles.some((b, i) => !isClosed(locks, i) && isComplete(b, hidden[i]) && b[0] === lock.color),
   });
 }
 
 function hasAnyMove() {
   const usable = i => !isClosed(state.locks, i);
   return state.bottles.some((src, i) => usable(i) && (
-    flaskPourAmount(src, state.fill) > 0 ||
-    state.bottles.some((dst, j) => i !== j && usable(j) && pourAmount(src, dst) > 0)));
+    flaskPourAmount(src, state.fill, state.hidden[i]) > 0 ||
+    state.bottles.some((dst, j) => i !== j && usable(j) && pourAmount(src, dst, state.hidden[i]) > 0)));
 }
 
 function countOf(bottles, potion) {
@@ -1012,78 +1039,107 @@ function shuffle(arr) {
   }
 }
 
-// Depth-first search for a win without any companion skills. Pouring into the
-// flask is always tried first, since it never hurts. Deals that take too long
-// to prove are treated as unsolvable and reshuffled.
 // Open bottles are interchangeable, so they're sorted in the key; closed ones
 // keep their position because their lock belongs to that spot.
-function positionKey(bs, fill, locks) {
-  const closed = locks.filter(l => !l.open).map(l => l.index + ':' + bs[l.index].join(','));
-  const open = bs.filter((_, i) => !isClosed(locks, i)).map(b => b.join(',')).sort();
+function positionKey(bs, hs, fill, locks) {
+  const entry = i => hs[i] + ':' + bs[i].join(',');
+  const closed = locks.filter(l => !l.open).map(l => l.index + '=' + entry(l.index));
+  const open = bs.flatMap((_, i) => isClosed(locks, i) ? [] : [entry(i)]).sort();
   return fill + '#' + closed.join(';') + '#' + open.join('|');
 }
 
-// Searches for a win by pouring alone. Returns true or false, or null when it
-// ran out of budget before finding out either way.
-function solve(start, startLocks, startFill = 0, budget = 50000) {
+// Every position one pour away from `pos` ({ bs, hs, fill, locks }: bottles,
+// hidden counts, flask fill and locks), playing by the player's rules. A pour
+// into the flask never hurts, so when one is possible it is the only option.
+function nextPositions({ bs, hs, fill, locks }) {
+  const pourFrom = (i, n) => {
+    const next = bs.map(b => b.slice());
+    const moved = next[i].splice(-n);
+    const nextHidden = hs.slice();
+    nextHidden[i] = hiddenAfter(next[i], hs[i]);
+    return { next, nextHidden, moved };
+  };
+  for (let i = 0; i < bs.length; i++) {
+    const n = flaskPourAmount(bs[i], fill, hs[i]);
+    if (!n) continue;
+    const { next, nextHidden } = pourFrom(i, n);
+    return [{ bs: next, hs: nextHidden, fill: fill + n, locks }];
+  }
+  const positions = [];
+  for (let i = 0; i < bs.length; i++) {
+    if (isClosed(locks, i)) continue;
+    // Moving a whole single-potion bottle into an empty one changes nothing.
+    const uniform = hs[i] === 0 && bs[i].every(p => p === bs[i][0]);
+    for (let j = 0; j < bs.length; j++) {
+      if (i === j || isClosed(locks, j) || (uniform && bs[j].length === 0)) continue;
+      const n = pourAmount(bs[i], bs[j], hs[i]);
+      if (!n) continue;
+      const { next, nextHidden, moved } = pourFrom(i, n);
+      next[j].push(...moved);
+      positions.push({ bs: next, hs: nextHidden, fill, locks: openLocks(next, nextHidden, locks) });
+    }
+  }
+  return positions;
+}
+
+// Depth-first search for a win by pouring alone. Returns true or false, or
+// null when it ran out of budget before finding out either way.
+function solve(start, startHidden, startLocks, budget = 50000) {
   const seen = new Set();
   let gaveUp = false;
 
-  function search(bs, fill, locks) {
-    if (isWon(bs, fill)) return true;
-    const k = positionKey(bs, fill, locks);
+  function search(pos) {
+    if (isWon(pos.bs, pos.hs, pos.fill)) return true;
+    const k = positionKey(pos.bs, pos.hs, pos.fill, pos.locks);
     if (seen.has(k)) return false;
     if (seen.size > budget) {
       gaveUp = true;
       return false;
     }
     seen.add(k);
-    for (let i = 0; i < bs.length; i++) {
-      const n = flaskPourAmount(bs[i], fill);
-      if (!n) continue;
-      const next = bs.map(b => b.slice());
-      next[i].splice(-n);
-      return search(next, fill + n, locks);
-    }
-    for (let i = 0; i < bs.length; i++) {
-      if (isClosed(locks, i)) continue;
-      const uniform = bs[i].every(p => p === bs[i][0]);
-      for (let j = 0; j < bs.length; j++) {
-        if (i === j || isClosed(locks, j) || (uniform && bs[j].length === 0)) continue;
-        const n = pourAmount(bs[i], bs[j]);
-        if (!n) continue;
-        const next = bs.map(b => b.slice());
-        next[j].push(...next[i].splice(-n));
-        if (search(next, fill, openLocks(next, locks))) return true;
-      }
-    }
-    return false;
+    return nextPositions(pos).some(search);
   }
-  if (search(start.map(b => b.slice()), startFill, startLocks)) return true;
+  if (search({ bs: start.map(b => b.slice()), hs: startHidden.slice(), fill: 0, locks: startLocks })) return true;
   return gaveUp ? null : false;
 }
 
 // Deals that take too long to prove are treated as unsolvable and reshuffled.
-function isSolvable(start, startLocks) {
-  return solve(start, startLocks) === true;
+function isSolvable(start, startHidden, startLocks) {
+  return solve(start, startHidden, startLocks) === true;
 }
 
-// True when the position provably can't be won by pouring alone, even if some
-// pointless pours are still possible. A search that runs out of budget proves
-// nothing, so it never counts.
-const DEAD_END_BUDGET = 20000;
-function isDeadEnd() {
-  return solve(state.bottles, state.locks, state.fill, DEAD_END_BUDGET) === false;
+// Progress that pouring can never undo: corked bottles, uncovered segments,
+// opened locks and potion in the flask.
+function progressScore({ bs, hs, fill, locks }) {
+  const corked = bs.filter((b, i) => isComplete(b, hs[i])).length;
+  const stillHidden = hs.reduce((sum, h) => sum + h, 0);
+  return corked - stillHidden + locks.filter(l => l.open).length + fill;
 }
 
-// The player only counts as stuck once the position is a provable dead end and
-// they have either run out of pours or started going in circles (back to an
-// arrangement already seen this level). Until then they may try their pours.
+// Whether some sequence of pours from here makes progress or wins. If none
+// does, every remaining pour is meaningless. Returns null when the search runs
+// out of budget, which proves nothing.
+const PROGRESS_BUDGET = 20000;
+function canMakeProgress() {
+  const start = { bs: state.bottles, hs: state.hidden, fill: state.fill, locks: state.locks };
+  const startScore = progressScore(start);
+  const seen = new Set();
+  const stack = [start];
+  while (stack.length) {
+    const pos = stack.pop();
+    if (isWon(pos.bs, pos.hs, pos.fill) || progressScore(pos) > startScore) return true;
+    const k = positionKey(pos.bs, pos.hs, pos.fill, pos.locks);
+    if (seen.has(k)) continue;
+    if (seen.size > PROGRESS_BUDGET) return null;
+    seen.add(k);
+    stack.push(...nextPositions(pos));
+  }
+  return false;
+}
+
+// The player is stuck once no pour can lead anywhere useful.
 function updateStuck() {
-  const key = positionKey(state.bottles, state.fill, state.locks);
-  const revisited = state.visited.has(key);
-  state.visited.add(key);
-  state.deadEnd = (revisited || !hasAnyMove()) && isDeadEnd();
+  state.deadEnd = canMakeProgress() === false;
 }
 
 // Spreads `units` over `count` bottles: full ones, minus free slots taken at
@@ -1125,7 +1181,7 @@ function dealBottles() {
     if (!colors) continue;
     const locks = lockedIndexes.map((index, k) => ({ index, color: colors[k], open: false }));
     for (let i = 0; i < level.emptyBottles; i++) bottles.push([]);
-    if (isSolvable(bottles, locks)) return { bottles, locks };
+    if (isSolvable(bottles, initialHidden(bottles), locks)) return { bottles, locks };
   }
 }
 
@@ -1323,15 +1379,8 @@ function describeBottle(bottle, i) {
   return `${kind}, bottom to top: ` + [...(hidden ? [`${hidden} hidden`] : []), ...names].join(', ');
 }
 
-function initialHidden(bottles) {
-  return bottles.map(b => level.visibleTop ? Math.max(0, b.length - level.visibleTop) : 0);
-}
-
-// Hidden segments only ever become visible: a segment shows once fewer than
-// `visibleTop` segments sit above it.
 function revealHidden() {
-  if (!level.visibleTop) return;
-  state.hidden = state.hidden.map((h, i) => Math.min(h, Math.max(0, state.bottles[i].length - level.visibleTop)));
+  state.hidden = state.hidden.map((h, i) => hiddenAfter(state.bottles[i], h));
 }
 
 function hiddenLayer(count) {
@@ -1391,8 +1440,8 @@ function renderBottles(fresh) {
       ]));
     el.classList.toggle('locked', Boolean(lock));
     el.classList.toggle('unknown', state.choosing);
-    el.classList.toggle('complete', isComplete(bottle));
-    el.classList.toggle('sealed', isSealed(bottle));
+    el.classList.toggle('complete', isComplete(bottle, hidden));
+    el.classList.toggle('sealed', isSealed(bottle, hidden));
     el.classList.toggle('selected', selected === i);
     el.title = describeBottle(bottle, i);
     el.setAttribute('aria-label', el.title);
@@ -1404,7 +1453,7 @@ function renderFlask() {
   flaskParts.fill.style.height = `${(state.fill / flaskTotal) * 100}%`;
   flaskParts.label.textContent = `${POTIONS[target].name} ${state.fill} / ${flaskTotal}`;
   flaskParts.button.setAttribute('aria-label', `Great flask: ${flaskParts.label.textContent}`);
-  flaskParts.button.classList.toggle('ready', selected !== null && flaskPourAmount(state.bottles[selected], state.fill) > 0);
+  flaskParts.button.classList.toggle('ready', selected !== null && flaskPourAmount(state.bottles[selected], state.fill, state.hidden[selected]) > 0);
 }
 
 // Companions can't help while a great flask is being filled.
@@ -1479,7 +1528,7 @@ function playEffects() {
 // Nothing left to do: no way to win by pouring, and no companion skill to use.
 function isStuck() {
   if (busy || state.choosing || !state.deadEnd) return false;
-  return !COMPANIONS.some(c => isUnlocked(c) && canUseSkill(c));
+  return !hasHelpers();
 }
 
 function setStatus(text) {
@@ -1497,7 +1546,7 @@ function goalMessage() {
 function progressMessage() {
   if (target) return `${flaskTotal - state.fill} ${POTIONS[target].name} still to collect.`;
   const present = Object.keys(POTIONS).filter(p => countOf(state.bottles, p) > 0);
-  const sorted = present.filter(p => isSorted(state.bottles, p)).length;
+  const sorted = present.filter(p => isSorted(state.bottles, state.hidden, p)).length;
   const closed = state.locks.filter(l => !l.open).length;
   const hidden = closed ? ` ${closed} hidden ${closed === 1 ? 'bottle' : 'bottles'} still locked.` : '';
   return `${sorted} of ${present.length} potions sorted.${hidden}`;
@@ -1508,7 +1557,8 @@ function progressMessage() {
 // Newly opened bottles are queued so the next render can play their reveal.
 function updateLocks() {
   const wasClosed = state.locks.filter(l => !l.open).map(l => l.index);
-  state.locks = openLocks(state.bottles, state.locks);
+  revealHidden();
+  state.locks = openLocks(state.bottles, state.hidden, state.locks);
   const newly = state.locks.filter(l => l.open && wasClosed.includes(l.index));
   for (const lock of newly) queueEffect('reveal', lock.index, lock.color);
   const opened = newly.length;
@@ -1517,10 +1567,9 @@ function updateLocks() {
 }
 
 function stuckMessage() {
-  const helpers = COMPANIONS.filter(c => isUnlocked(c) && canUseSkill(c));
-  const opening = hasAnyMove() ? 'These pours only go in circles.' : 'There are no pours left.';
-  return helpers.length
-    ? `${opening} A companion's skill might help, or give up.`
+  const opening = hasAnyMove() ? "None of your pours can lead anywhere." : 'There are no pours left.';
+  return hasHelpers()
+    ? `${opening} You can use your companions' skills, or give up.`
     : `${opening} Give up to return to the start of chapter ${chapterNumber(levelIndex)}.`;
 }
 
@@ -1608,7 +1657,7 @@ async function pour(from, dst, n) {
 // Finishes the level if the change won it; otherwise reports `message`, or
 // that the player is stuck.
 function afterChange(message) {
-  if (isWon(state.bottles, state.fill)) {
+  if (isWon(state.bottles, state.hidden, state.fill)) {
     finishLevel();
     return;
   }
@@ -1619,15 +1668,16 @@ function afterChange(message) {
   if (state.deadEnd) showDeadEnd();
 }
 
-// Offers every way out of a dead end: skills that act at once get their own
-// button, bottle-targeting skills close the window so a bottle can be chosen.
+function hasHelpers() {
+  return COMPANIONS.some(c => isUnlocked(c) && canUseSkill(c));
+}
+
+// Tells the player they can use their companions' skills (the window closes so
+// they can) or give up.
 function showDeadEnd() {
-  const helpers = COMPANIONS.filter(c => isUnlocked(c) && canUseSkill(c));
   const actions = [
-    ...helpers.filter(c => !c.aims).map(c => [`${c.action} (${c.name})`, () => onSkillClick(c)]),
-    ...(helpers.some(c => c.aims) ? [['Use a skill on a bottle', () => {}]] : []),
+    ...(hasHelpers() ? [['My companions will help me', () => {}]] : []),
     ['Give up', () => startLevel(chapterStart(levelIndex))],
-    ['Keep looking', () => {}],
   ];
   $('#stuck-text').textContent = stuckMessage();
   $('#stuck-actions').replaceChildren(...actions.map(([label, act]) => {
@@ -1641,7 +1691,7 @@ function showDeadEnd() {
     return button;
   }));
   stuckEl.classList.add('show');
-  stuckEl.querySelector('button').focus();
+  stuckEl.querySelector('#stuck-actions button').focus();
 }
 
 /* ---------- companion skills ---------- */
@@ -1734,7 +1784,7 @@ const AIMED_SKILLS = {
     return { message: `Blight creeps through every drop of ${POTIONS[potion].name}.`, done };
   },
   inquisitor(bottle, i) {
-    if (isSealed(bottle)) return { error: 'That bottle is corked.' };
+    if (isSealed(bottle, state.hidden[i])) return { error: 'That bottle is corked.' };
     if (new Set(bottle).size < 2) return { error: 'Shaking that bottle would change nothing.' };
     const before = bottle.join(',');
     do shuffle(bottle); while (bottle.join(',') === before);
@@ -1743,7 +1793,7 @@ const AIMED_SKILLS = {
   },
   'grey-warden'(bottle, i) {
     if (!bottle.length) return { error: 'That bottle is empty.' };
-    if (isSealed(bottle)) return { error: 'That bottle is corked.' };
+    if (isSealed(bottle, state.hidden[i])) return { error: 'That bottle is corked.' };
     const potion = bottle.pop();
     queueEffect('drink', i, potion);
     return { message: `The Grey Warden drinks a cup of ${POTIONS[potion].name}. Nothing burns like the first cup.` };
@@ -1802,10 +1852,10 @@ function onBottleClick(i) {
     select(null);
     return;
   }
-  const n = selected === null ? 0 : pourAmount(state.bottles[selected], bottle);
+  const n = selected === null ? 0 : pourAmount(state.bottles[selected], bottle, state.hidden[selected]);
   if (n) {
     pour(selected, i, n);
-  } else if (isSealed(bottle)) {
+  } else if (isSealed(bottle, state.hidden[i])) {
     setStatus(`That bottle of ${POTIONS[bottle[0]].name} is corked.`);
     shake(bottleEls[i]);
     select(null);
@@ -1827,7 +1877,7 @@ function onFlaskClick() {
     shake(flaskParts.button);
     return;
   }
-  const n = flaskPourAmount(state.bottles[selected], state.fill);
+  const n = flaskPourAmount(state.bottles[selected], state.fill, state.hidden[selected]);
   if (n) {
     pour(selected, 'flask', n);
     return;
@@ -1913,7 +1963,7 @@ function showFinale() {
 function freshState(bottles, locks = []) {
   return {
     bottles, hidden: initialHidden(bottles), locks, fill: 0, moves: 0,
-    mugPlaced: false, choosing: false, aiming: null, deadEnd: false, visited: new Set(),
+    mugPlaced: false, choosing: false, aiming: null, deadEnd: false,
   };
 }
 
@@ -1925,7 +1975,6 @@ function closeDialogs() {
 
 function resetTo(deal) {
   state = freshState(deal.bottles.map(b => b.slice()), deal.locks);
-  state.visited.add(positionKey(state.bottles, state.fill, state.locks));
   flaskTotal = target ? mix[target] : 0;
   history = [];
   selected = null;
@@ -2014,6 +2063,7 @@ function resetSkills() {
 
 giveUpBtn.addEventListener('click', giveUp);
 $('#new-game').addEventListener('click', newGame);
+$('#stuck-close').addEventListener('click', () => stuckEl.classList.remove('show'));
 $('#finale-again').addEventListener('click', () => startLevel(levelIndex));
 $('#finale-new').addEventListener('click', newGame);
 
