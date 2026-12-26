@@ -415,6 +415,32 @@
     transition: opacity 0.2s, transform 0.25s cubic-bezier(.3,1.6,.6,1);
   }
   .bottle.complete .cork { opacity: 1; transform: none; }
+  /* Corking: the plug falls into the mouth (where the cork sits in cork.png:
+     22–94 px across and from 4 px down in the 117×318 picture) and settles,
+     then hands over to the full cork with its cord and tag. It sits behind
+     the glass so the rim shows over it. */
+  .cork-plug {
+    position: absolute;
+    z-index: 0;
+    left: 18.8%;
+    width: 61.5%;
+    top: 1.3%;
+    pointer-events: none;
+    animation: cork-drop 1.3s ease-in both;
+  }
+  .bottle.fx-cork .cork { animation: cork-cord 1.3s both; }
+  @keyframes cork-drop {
+    0% { opacity: 0; transform: translateY(-130%) rotate(-28deg); }
+    15% { opacity: 1; }
+    42% { transform: translateY(0) rotate(0); animation-timing-function: ease-out; }
+    50% { transform: translateY(-9%) rotate(3deg); animation-timing-function: ease-in; }
+    58%, 70% { opacity: 1; transform: none; }
+    85%, 100% { opacity: 0; transform: none; }
+  }
+  @keyframes cork-cord {
+    0%, 58% { opacity: 0; }
+    80%, 100% { opacity: 1; }
+  }
   .bottle.pouring { z-index: 10; transition: transform 0.34s ease-in-out; }
   /* A tipped bottle's surface is no longer an oval facing us. */
   .bottle.pouring .surface { visibility: hidden; }
@@ -1458,7 +1484,7 @@ function companionCard(companion) {
   const desc = document.createElement('p');
   const skill = document.createElement('span');
   skill.className = 'skill';
-  skill.textContent = `${companion.skill}:`;
+  skill.textContent = companion.skill;
   desc.append(skill, skillDescription(companion));
   const button = document.createElement('button');
   button.className = 'action';
@@ -1607,7 +1633,10 @@ function renderBottles(fresh) {
     el.classList.toggle('locked', Boolean(questionMark));
     el.classList.toggle('encased', Boolean(lock?.lyrium));
     el.classList.toggle('unknown', state.choosing);
-    el.classList.toggle('complete', isComplete(bottle, hidden));
+    // A bottle being poured into is corked once the pour is over.
+    const complete = isComplete(bottle, hidden) && !freshHere;
+    if (complete && !el.classList.contains('complete') && i !== mugIndex()) queueEffect('cork', i);
+    el.classList.toggle('complete', complete);
     el.classList.toggle('sealed', isSealed(bottle, hidden));
     el.classList.toggle('selected', selected === i);
     el.title = describeBottle(bottle, i);
@@ -1667,7 +1696,9 @@ function effectSpan(className, text = '') {
 //   drink:  the bottle tips back, its old top segment drains and a puff rises.
 //   extract: the sign in segment `at` rises out of the bottle.
 //   free:   the red lyrium flares and falls away.
+//   cork:   a cork drops into the mouth, then its cord and tag appear.
 const EFFECTS = {
+  cork: el => [[el, Object.assign(document.createElement('img'), { className: 'cork-plug', src: 'assets/cork-plug.png', alt: '' })]],
   reveal: (el, color) => [[el, effectSpan(`reveal-burst p-${color}`, '?')]],
   extract: (el, at) => [[el, signEl(at, 'sign-rise')]],
   free: el => [[el, Object.assign(document.createElement('img'), { className: 'casing shatter', src: 'assets/lyrium-casing.png', alt: '' })]],
@@ -2129,7 +2160,7 @@ function showWin({ title, text, companion, button, onNext }) {
 }
 
 function skillText(companion) {
-  return `${companion.skill}:\n${skillDescription(companion)}`;
+  return `${companion.skill}\n${skillDescription(companion)}`;
 }
 
 function completeTitle() {
@@ -2151,8 +2182,8 @@ function finishLevel() {
   saveProgress();
   setStatus(target ? 'The Great Flask is full.' : 'Every potion is sorted.');
   showWin({
-    title: joined ? `${joined.name} joins your party!` : completeTitle(),
-    text: joined ? skillText(joined) : '',
+    title: joined ? joined.name : completeTitle(),
+    text: joined ? `Joins your party!\n\n${skillText(joined)}` : '',
     companion: joined,
     button: 'Next level',
     onNext: () => startLevel(progress.current),
