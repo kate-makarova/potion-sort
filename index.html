@@ -1,0 +1,1424 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Potion Sort</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #15101c;
+    --bg-glow: #2c1e34;
+    --ink: #eadfc8;
+    --ink-dim: #a99b86;
+    --gold: #e0b866;
+    --glass: rgba(210, 225, 255, 0.45);
+    --glass-fill: rgba(255, 255, 255, 0.05);
+    --bottle-w: 50px;
+    --bottle-h: 124px;
+    --row-gap: 22px;
+    --col-gap: 18px;
+    --flask-w: 140px;
+  }
+
+  .p-blood   { --c: #b3122a; }
+  .p-tea     { --c: #7b4a22; }
+  .p-elfroot { --c: #2f9a3f; }
+  .p-lyrium  { --c: #1fb6ff; }
+  .p-blight  { --c: #3a0509; }
+  .p-whiskey { --c: #e8d27c; }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(ellipse at 50% 30%, var(--bg-glow), var(--bg) 70%) fixed, var(--bg);
+    color: var(--ink);
+    font-family: "EB Garamond", Georgia, serif;
+    display: flex;
+    justify-content: center;
+  }
+
+  #app {
+    width: 100%;
+    max-width: 860px;
+    padding: 20px 16px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  h1 {
+    font-family: Cinzel, Georgia, serif;
+    font-weight: 700;
+    font-size: 1.6rem;
+    margin: 0;
+    color: var(--gold);
+    letter-spacing: 0.04em;
+  }
+
+  .meta { color: var(--ink-dim); font-size: 1rem; }
+  .meta strong { color: var(--ink); }
+
+  .controls { display: flex; gap: 8px; }
+
+  button.action {
+    font: 600 0.95rem "EB Garamond", Georgia, serif;
+    color: var(--ink);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(224, 184, 102, 0.45);
+    border-radius: 8px;
+    padding: 6px 14px;
+    cursor: pointer;
+  }
+  button.action:hover:not(:disabled) { background: rgba(224, 184, 102, 0.15); }
+  button.action:disabled { opacity: 0.4; cursor: default; }
+
+  #status {
+    min-height: 1.5em;
+    text-align: center;
+    font-size: 1.1rem;
+    font-style: italic;
+    color: var(--ink);
+  }
+
+  .table {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 32px;
+    padding: 28px 0 10px;
+    border-bottom: 6px solid #3a2a1e;
+    box-shadow: 0 10px 18px -10px rgba(0, 0, 0, 0.8);
+  }
+
+  #shelf {
+    display: grid;
+    grid-template-columns: repeat(var(--cols, 4), var(--bottle-w));
+    gap: var(--row-gap) var(--col-gap);
+  }
+
+  /* ---------- small bottles ---------- */
+  .slot { position: relative; width: var(--bottle-w); height: var(--bottle-h); }
+
+  .bottle {
+    all: unset;
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    cursor: pointer;
+    transform-origin: 50% 0;
+    transition: transform 0.3s ease;
+  }
+  .bottle:focus-visible .glass { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+  .lip {
+    width: 70%;
+    height: 9px;
+    border-radius: 4px;
+    border: 2px solid var(--glass);
+    background: var(--glass-fill);
+  }
+
+  .glass {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    margin-top: -1px;
+    border: 2px solid var(--glass);
+    border-top-width: 1px;
+    border-radius: 6px 6px 24px 24px;
+    background: var(--glass-fill);
+    overflow: hidden;
+    box-shadow: inset 6px 0 10px -6px rgba(255, 255, 255, 0.35);
+    transition: box-shadow 0.25s;
+  }
+
+  .liquid {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 90%;
+    display: flex;
+    flex-direction: column-reverse;
+  }
+
+  /* One layer per run of the same potion, so the animated textures flow without seams. */
+  .layer {
+    position: relative;
+    flex: none;
+    overflow: hidden;
+    background: var(--c);
+  }
+  .layer:last-child { box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.22); }
+  .layer.fresh { animation: rise 0.42s ease-out; }
+
+  .bottle.selected { transform: translateY(-16px); }
+  .bottle.selected .glass { box-shadow: 0 0 16px rgba(224, 184, 102, 0.65), inset 6px 0 10px -6px rgba(255,255,255,.35); }
+  .bottle.complete .glass { box-shadow: 0 0 12px rgba(255, 255, 255, 0.25), inset 6px 0 10px -6px rgba(255,255,255,.35); }
+  .bottle.sealed { cursor: default; }
+  #shelf.aiming .bottle { cursor: crosshair; }
+  button.action.aiming { background: rgba(224, 184, 102, 0.25); border-color: var(--gold); }
+
+  .cork {
+    position: absolute;
+    top: -9px;
+    left: 50%;
+    width: 52%;
+    height: 17px;
+    translate: -50% 0;
+    border-radius: 4px 4px 3px 3px;
+    background:
+      radial-gradient(circle at 30% 40%, rgba(60,30,10,.5) 0 1px, transparent 2px) 0 0 / 6px 5px,
+      linear-gradient(90deg, #7a4f2a, #b07a45 45%, #8a5a30);
+    box-shadow: 0 2px 3px rgba(0, 0, 0, 0.5);
+    opacity: 0;
+    transform: translateY(-14px);
+    transition: opacity 0.2s, transform 0.25s cubic-bezier(.3,1.6,.6,1);
+  }
+  .bottle.complete .cork { opacity: 1; transform: none; }
+  .bottle.pouring { z-index: 10; transition: transform 0.3s ease-in-out; }
+
+  /* Solas's travel mug: shorter, wider rim, leather band and a handle */
+  .bottle.mug .lip {
+    width: 100%;
+    height: 10px;
+    margin-top: 28px;
+    border-color: #b58a55;
+    background: rgba(181, 138, 85, 0.35);
+    border-radius: 5px 5px 2px 2px;
+  }
+  .bottle.mug .glass { border-color: #b58a55; border-radius: 4px 4px 12px 12px; }
+  .bottle.mug .glass::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 30%;
+    height: 9px;
+    z-index: 1;
+    background: linear-gradient(90deg, #5c3b20, #8a5d34 50%, #5c3b20);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+  .bottle.mug .cork { display: none; }
+  .handle {
+    position: absolute;
+    right: -12px;
+    top: 52%;
+    width: 14px;
+    height: 32px;
+    border: 4px solid #b58a55;
+    border-left: none;
+    border-radius: 0 14px 14px 0;
+  }
+
+  /* ---------- potion animations ----------
+     ::before carries each potion's moving effect, ::after the glass shading.
+     Layers are rebuilt on every render, so all effects run off a shared clock
+     (--clock, a negative delay set from page time) to stay in phase. */
+  :is(.layer, .fill)::before,
+  :is(.layer, .fill)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  :is(.layer, .fill)::after {
+    background: linear-gradient(90deg, rgba(0,0,0,.35), transparent 35%, rgba(255,255,255,.18) 55%, rgba(0,0,0,.3));
+  }
+  .liquid > :is(.layer, .fill)::before,
+  .liquid > :is(.layer, .fill)::after { animation-delay: var(--clock, 0s); }
+
+  /* Blood: slowly deepens and brightens */
+  :is(.layer, .fill).p-blood::before { animation: blood-pulse 3.2s ease-in-out infinite; }
+  @keyframes blood-pulse {
+    0%, 100% { background: #6e0716; }
+    50% { background: #d81c34; }
+  }
+
+  /* Blight: black-red smoke swirling around */
+  :is(.layer, .fill).p-blight::before {
+    inset: -150%;
+    background:
+      radial-gradient(circle at 44% 42%, rgba(160, 16, 28, .9) 0 2%, transparent 7%),
+      radial-gradient(circle at 58% 57%, rgba(120, 10, 20, .8) 0 3%, transparent 9%),
+      repeating-conic-gradient(from 0deg, #0e0102 0deg, #5e0a12 22deg, #0e0102 45deg, #2c0307 70deg, #0e0102 90deg);
+    filter: blur(2px);
+    animation: swirl 6s linear infinite;
+  }
+  @keyframes swirl { to { transform: rotate(360deg); } }
+
+  /* Tea: brown with drifting waves */
+  :is(.layer, .fill).p-tea::before {
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='10'%3E%3Cpath d='M0 5 Q8 1 16 5 T32 5' fill='none' stroke='%23e6b478' stroke-opacity='.4' stroke-width='1.5'/%3E%3C/svg%3E") 0 0 / 32px 10px,
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='12'%3E%3Cpath d='M0 6 Q11 1 22 6 T44 6' fill='none' stroke='%233a200c' stroke-opacity='.45' stroke-width='2'/%3E%3C/svg%3E") 0 5px / 44px 12px;
+    animation: tea-wave 2.6s linear infinite;
+  }
+  @keyframes tea-wave { to { background-position: 32px 0, -44px 5px; } }
+
+  /* Lyrium: glowing blue full of rising, twinkling sparks */
+  :is(.layer, .fill).p-lyrium { box-shadow: inset 0 0 12px rgba(170, 238, 255, .55); }
+  :is(.layer, .fill).p-lyrium::before {
+    background:
+      radial-gradient(circle, #fff 0 1px, transparent 1.6px) 0 0 / 13px 11px,
+      radial-gradient(circle, rgba(220, 250, 255, .95) 0 1.3px, transparent 2px) 6px 5px / 19px 17px,
+      radial-gradient(circle, #fff 0 .8px, transparent 1.4px) 3px 9px / 9px 14px;
+    animation: sparkle-rise 6s linear infinite, twinkle 1.3s ease-in-out infinite;
+  }
+  @keyframes sparkle-rise { to { background-position: 0 -66px, 6px -97px, 3px -75px; } }
+  @keyframes twinkle {
+    0%, 100% { opacity: .3; }
+    50% { opacity: 1; }
+  }
+
+  /* Elven root brew: green, lit from within by a yellowish glow, with a shimmer sweeping across */
+  :is(.layer, .fill).p-elfroot::before {
+    background: radial-gradient(ellipse 45% 55% at 50% 55%, rgba(255, 236, 120, .8), rgba(200, 230, 80, .25) 55%, transparent 75%);
+    animation: inner-light 3s ease-in-out infinite;
+  }
+  @keyframes inner-light {
+    0%, 100% { opacity: .45; transform: scale(.85); }
+    50% { opacity: 1; transform: scale(1.1); }
+  }
+  :is(.layer, .fill).p-elfroot::after {
+    background:
+      linear-gradient(105deg, transparent 35%, rgba(255, 255, 210, .45) 50%, transparent 65%) 0 0 / 200% 100% no-repeat,
+      linear-gradient(90deg, rgba(0,0,0,.35), transparent 35%, rgba(255,255,255,.18) 55%, rgba(0,0,0,.3));
+    animation: shimmer 2.8s ease-in-out infinite;
+  }
+  @keyframes shimmer {
+    0% { background-position: -150% 0, 0 0; }
+    60%, 100% { background-position: 250% 0, 0 0; }
+  }
+
+  /* Grey whiskey: pale yellow, small bubbles wobbling upward */
+  :is(.layer, .fill).p-whiskey::before {
+    background:
+      radial-gradient(circle, transparent 0 1.2px, rgba(255, 255, 240, .85) 1.5px 2.1px, transparent 2.5px) 0 0 / 14px 16px,
+      radial-gradient(circle, rgba(255, 255, 235, .75) 0 1.1px, transparent 1.7px) 7px 6px / 11px 13px;
+    animation: bubble-rise 3.2s linear infinite;
+  }
+  @keyframes bubble-rise {
+    0% { background-position: 0 0, 7px 6px; }
+    50% { background-position: 2px -24px, 5px -13.5px; }
+    100% { background-position: 0 -48px, 7px -33px; }
+  }
+
+  @keyframes rise { from { height: var(--from, 0); } }
+  @keyframes shake {
+    0%, 100% { translate: 0; }
+    20%, 60% { translate: -6px; }
+    40%, 80% { translate: 6px; }
+  }
+  .shake { animation: shake 0.35s; }
+
+  /* ---------- great flask ---------- */
+  .flask-area {
+    display: flex;
+    gap: 14px;
+    flex: none;
+    height: calc(var(--rows, 4) * var(--bottle-h) + (var(--rows, 4) - 1) * var(--row-gap));
+  }
+  .flask-area[hidden] { display: none; }
+  .flask-slot { position: relative; width: var(--flask-w); height: 100%; }
+
+  .flask {
+    all: unset;
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    cursor: pointer;
+  }
+  .flask .lip { width: 46%; height: 12px; }
+  .flask .neck {
+    width: 36%;
+    height: 34px;
+    margin-top: -1px;
+    border: 2px solid var(--glass);
+    border-top: none;
+    border-bottom: none;
+    background: var(--glass-fill);
+  }
+  .flask .glass { border-radius: 34px 34px 64px 64px; border-top-width: 2px; }
+  .flask .liquid { height: 94%; display: block; }
+  .flask:focus-visible .glass { outline: 2px solid var(--gold); outline-offset: 3px; }
+  .flask.ready .glass,
+  .flask.choice:hover .glass { box-shadow: 0 0 18px rgba(224, 184, 102, 0.4), inset 6px 0 10px -6px rgba(255,255,255,.35); }
+  /* While choosing, the flask column holds a 2×3 grid of smaller flasks. */
+  .flask-area.choosing {
+    display: grid;
+    grid-template-columns: repeat(2, calc(var(--flask-w) * 0.62));
+    grid-template-rows: repeat(3, 1fr);
+    gap: 12px 10px;
+  }
+  .flask-area.choosing .flask-slot { width: auto; height: auto; }
+  .flask.choice .neck { height: 14px; }
+  .flask.choice .glass { border-radius: 16px 16px 30px 30px; }
+  .flask.choice .label { padding: 0 2px; font-size: 0.75rem; color: #fff; }
+
+  /* Before a flask is chosen, the shelf holds unknown empty bottles. */
+  .bottle.unknown { cursor: default; }
+  .bottle.unknown .glass::before {
+    content: "?";
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font: 700 1.8rem Cinzel, Georgia, serif;
+    color: rgba(190, 185, 200, 0.45);
+  }
+
+  .ghost, .fill, .label { position: absolute; left: 0; right: 0; }
+  .ghost {
+    border-top: 1px dashed rgba(255, 255, 255, 0.25);
+    background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 32%, transparent) 0 6px, transparent 6px 12px);
+  }
+  .ghost { animation: beckon 1.6s ease-in-out infinite; }
+  .fill {
+    z-index: 1;
+    overflow: hidden;
+    transition: height 0.42s ease-out;
+    background: var(--c);
+  }
+  .label {
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 6px;
+    text-align: center;
+    font-size: 1rem;
+    line-height: 1.2;
+    color: rgba(255, 255, 255, 0.75);
+    text-shadow: 0 1px 2px #000, 0 0 4px #000;
+    pointer-events: none;
+  }
+
+  @keyframes beckon {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
+  }
+
+  .stream {
+    position: fixed;
+    z-index: 9;
+    width: 6px;
+    border-radius: 3px;
+    background: var(--c);
+    transform-origin: top;
+    animation: stream 0.42s ease-out;
+    pointer-events: none;
+  }
+  @keyframes stream { from { transform: scaleY(0); } }
+
+
+  /* ---------- party ---------- */
+  .party {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .party .empty { color: var(--ink-dim); font-style: italic; text-align: center; }
+  .companion {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: min(100%, 330px);
+    padding: 10px 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(224, 184, 102, 0.3);
+    border-radius: 12px;
+  }
+  .companion .info { flex: 1; min-width: 0; }
+  .companion h3 { margin: 0; font: 700 1rem Cinzel, Georgia, serif; color: var(--gold); }
+  .companion p { margin: 2px 0 6px; font-size: 0.95rem; color: var(--ink-dim); }
+  .companion .skill { color: var(--ink); font-weight: 600; }
+
+  .figure {
+    flex: none;
+    display: block;
+    height: 120px;
+    width: auto;
+    filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6));
+  }
+  .card .figure {
+    height: 280px;
+    max-width: 100%;
+    margin: 0 auto 14px;
+    object-fit: contain;
+    filter: drop-shadow(0 0 18px rgba(224, 184, 102, 0.45));
+    animation: arrive 0.6s ease-out;
+  }
+  .card .figure[hidden] { display: none; }
+  @keyframes arrive { from { transform: scale(0.6); opacity: 0; } }
+
+  /* ---------- legend ---------- */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 18px;
+    color: var(--ink-dim);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }  .legend i {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--c);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
+  }
+
+  /* ---------- win overlay ---------- */
+  #win {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(10, 6, 14, 0.7);
+  }
+  #win.show { display: flex; }
+  .card {
+    max-width: 380px;
+    padding: 28px 24px;
+    text-align: center;
+    background: #241a2c;
+    border: 1px solid rgba(224, 184, 102, 0.5);
+    border-radius: 14px;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+  }
+  .card h2 { font-family: Cinzel, Georgia, serif; color: var(--gold); margin: 0 0 10px; }
+  .card p { margin: 0 0 20px; font-size: 1.1rem; }
+
+  @media (max-width: 560px) {
+    :root {
+      --bottle-w: 40px;
+      --bottle-h: 108px;
+      --row-gap: 18px;
+      --col-gap: 10px;
+      --flask-w: 92px;
+    }
+    h1 { font-size: 1.3rem; }
+    .table { gap: 16px; }
+    .label { font-size: 0.85rem; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div>
+      <h1>Potion Sort</h1>
+      <div class="meta">Level <strong id="level-num">1</strong> of <strong id="level-count"></strong> · Pours: <strong id="moves">0</strong></div>
+    </div>
+    <div class="controls">
+      <button class="action" id="give-up">Give up</button>
+      <button class="action" id="new-game">New game</button>
+    </div>
+  </header>
+
+  <div id="status" aria-live="polite"></div>
+
+  <main class="table">
+    <div class="flask-area" id="flask-area"></div>
+    <div id="shelf"></div>
+  </main>
+
+  <section class="party" id="party" aria-label="Your party"></section>
+
+  <div class="legend" id="legend"></div>
+</div>
+
+<div id="win" role="dialog" aria-modal="true" aria-labelledby="win-title">
+  <div class="card">
+    <img class="figure" id="win-figure" alt="" hidden>
+    <h2 id="win-title"></h2>
+    <p id="win-text"></p>
+    <button class="action" id="win-next"></button>
+  </div>
+</div>
+
+<script>
+const POTIONS = {
+  blood:   { name: 'Blood' },
+  tea:     { name: 'Tea' },
+  elfroot: { name: 'Elven Root Brew' },
+  lyrium:  { name: 'Lyrium' },
+  blight:  { name: 'Blight' },
+  whiskey: { name: 'Grey Whiskey' },
+};
+
+const BOTTLE_CAP = 4;
+
+// Levels with `flask` let the player choose whose potion to brew; the great
+// flask must be filled with every unit of it, and its owner joins the party.
+// `flask.amount` units of the chosen potion are dealt, and `flask.others` lists
+// the units of each remaining potion. Other levels are won by sorting every
+// potion into its own bottles; `mix` lists the units dealt. The bottle count is
+// derived from the units plus `emptyBottles`.
+const LEVELS = [
+  { cols: 4, emptyBottles: 1, flask: { amount: 12, others: [10, 10, 10, 10, 8] } },
+  { cols: 6, emptyBottles: 3,
+    mix: { blood: 12, tea: 12, elfroot: 8, lyrium: 12, blight: 8, whiskey: 8 } },
+  { cols: 5, emptyBottles: 3,
+    mix: { blood: 12, tea: 12, elfroot: 12, lyrium: 12, blight: 12, whiskey: 8 } },
+  { cols: 5, emptyBottles: 2,
+    mix: { blood: 12, tea: 12, elfroot: 12, lyrium: 12, blight: 12, whiskey: 12 } },
+  { cols: 6, emptyBottles: 3,
+    mix: { blood: 16, tea: 16, elfroot: 12, lyrium: 16, blight: 12, whiskey: 12 } },
+  { cols: 4, emptyBottles: 3, flask: { amount: 12, others: [8, 8, 8, 8, 8] } },
+];
+
+// Each companion owns one potion. `uses` is how many times their skill can be
+// used from one great-flask level to the next. Skills with `aims` are used by
+// pressing the skill and then choosing a bottle.
+const COMPANIONS = [
+  { id: 'dorian', name: 'Dorian', potion: 'lyrium', image: 'assets/dorian.png',
+    skill: 'Time Magic', blurb: 'Rewind your latest move.', action: 'Rewind', uses: 3 },
+  { id: 'solas', name: 'Solas', potion: 'tea', image: 'assets/solas.png',
+    skill: 'Travel Mug', blurb: 'Set down his mug as one more empty container.', action: 'Set down mug', uses: 1 },
+  { id: 'imshael', name: 'Imshael', potion: 'blood', image: 'assets/imshael.png',
+    skill: 'They Always Return', blurb: 'Restart this level from its first pour.', action: 'Restart level', uses: 1 },
+  { id: 'ghilanain', name: "Ghilan'ain", potion: 'blight', image: 'assets/ghilanain.png', aims: true,
+    skill: 'Blight Creep', blurb: 'Turn every unit of one potion into Blight.', action: 'Spread blight', uses: 1 },
+  { id: 'inquisitor', name: 'The Inquisitor', potion: 'elfroot', image: 'assets/inquisitor.png', aims: true,
+    skill: 'Magic Touch', blurb: 'Shake a bottle to shuffle the order of its potions.', action: 'Shake', uses: 2 },
+  { id: 'grey-warden', name: 'The Grey Warden', potion: 'whiskey', image: 'assets/grey-warden.png', aims: true,
+    skill: 'Nothing Burns Like the First Cup', blurb: 'Drink the top segment of a bottle.', action: 'Drink', uses: 2 },
+];
+
+const AIM_PROMPTS = {
+  ghilanain: 'Choose a bottle: its top potion turns to Blight everywhere.',
+  inquisitor: 'Choose a bottle to shake.',
+  'grey-warden': 'Choose a bottle to drink from.',
+};
+
+const SAVE_KEY = 'potion-sort-progress';
+
+const $ = sel => document.querySelector(sel);
+const shelfEl = $('#shelf');
+const flaskAreaEl = $('#flask-area');
+const statusEl = $('#status');
+const movesEl = $('#moves');
+const partyEl = $('#party');
+const winEl = $('#win');
+const giveUpBtn = $('#give-up');
+
+let progress = loadProgress();
+let levelIndex;
+let level;
+let target;
+let mix;
+let flaskTotal;
+let initialBottles;
+let state;
+let history = [];
+let selected = null;
+let busy = false;
+let bottleEls = [];
+let flaskParts;
+let skillButtons = {};
+
+/* ---------- progress ---------- */
+
+function fullCharges() {
+  return Object.fromEntries(COMPANIONS.map(c => [c.id, c.uses]));
+}
+
+function emptyProgress() {
+  return { current: 0, party: [], charges: fullCharges() };
+}
+
+// `current` is the level to resume on; `charges` are the skill uses left until
+// the next great-flask level.
+function loadProgress() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAVE_KEY));
+    const current = saved?.current;
+    if (!Number.isInteger(current) || current < 0 || current >= LEVELS.length) return emptyProgress();
+    const party = Array.isArray(saved.party) ? saved.party.filter(id => COMPANIONS.some(c => c.id === id)) : [];
+    const charges = fullCharges();
+    for (const c of COMPANIONS) {
+      const left = saved.charges?.[c.id];
+      if (Number.isInteger(left) && left >= 0 && left <= c.uses) charges[c.id] = left;
+    }
+    return { current, party, charges };
+  } catch {
+    return emptyProgress();
+  }
+}
+
+function saveProgress() {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(progress));
+  } catch {
+    // Progress just won't survive a reload.
+  }
+}
+
+function isUnlocked(companion) {
+  return progress.party.includes(companion.id);
+}
+
+function ownerOf(potion) {
+  return COMPANIONS.find(c => c.potion === potion);
+}
+
+function companionById(id) {
+  return COMPANIONS.find(c => c.id === id);
+}
+
+/* ---------- rules ---------- */
+
+function topRun(bottle) {
+  if (!bottle.length) return null;
+  const color = bottle[bottle.length - 1];
+  let count = 0;
+  for (let i = bottle.length - 1; i >= 0 && bottle[i] === color; i--) count++;
+  return { color, count };
+}
+
+function isComplete(bottle) {
+  return bottle.length === BOTTLE_CAP && bottle.every(p => p === bottle[0]);
+}
+
+// A corked bottle can only be opened to pour into the flask, so only corked
+// bottles of the target potion can be picked up.
+function isSealed(bottle) {
+  return isComplete(bottle) && bottle[0] !== target;
+}
+
+// Complete bottles are corked: nothing pours out of them into other bottles.
+function pourAmount(src, dst) {
+  const run = topRun(src);
+  const space = BOTTLE_CAP - dst.length;
+  if (!run || space === 0 || isComplete(src)) return 0;
+  if (dst.length && dst[dst.length - 1] !== run.color) return 0;
+  return Math.min(run.count, space);
+}
+
+function flaskPourAmount(src, fill) {
+  const run = topRun(src);
+  if (!run || run.color !== target) return 0;
+  return Math.min(run.count, flaskTotal - fill);
+}
+
+// A potion is sorted when every bottle holding it holds nothing else, and at
+// most one of those bottles is part-full (drinking can leave a short count).
+function isSorted(bottles, potion) {
+  const holding = bottles.filter(b => b.includes(potion));
+  return holding.every(b => b.every(p => p === potion)) &&
+    holding.filter(b => b.length < BOTTLE_CAP).length <= 1;
+}
+
+function isWon(bottles, fill) {
+  return target
+    ? fill === flaskTotal
+    : Object.keys(POTIONS).every(p => isSorted(bottles, p));
+}
+
+function hasAnyMove() {
+  return state.bottles.some((src, i) =>
+    flaskPourAmount(src, state.fill) > 0 ||
+    state.bottles.some((dst, j) => i !== j && pourAmount(src, dst) > 0));
+}
+
+function countOf(bottles, potion) {
+  return bottles.reduce((sum, b) => sum + b.filter(p => p === potion).length, 0);
+}
+
+/* ---------- dealing ---------- */
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+}
+
+// Depth-first search for a win without any companion skills. Pouring into the
+// flask is always tried first, since it never hurts. Deals that take too long
+// to prove are treated as unsolvable and reshuffled.
+function isSolvable(start) {
+  const seen = new Set();
+  const key = (bs, fill) => fill + '#' + bs.map(b => b.join(',')).sort().join('|');
+
+  function search(bs, fill) {
+    if (isWon(bs, fill)) return true;
+    const k = key(bs, fill);
+    if (seen.has(k) || seen.size > 50000) return false;
+    seen.add(k);
+    for (let i = 0; i < bs.length; i++) {
+      const n = flaskPourAmount(bs[i], fill);
+      if (!n) continue;
+      const next = bs.map(b => b.slice());
+      next[i].splice(-n);
+      return search(next, fill + n);
+    }
+    for (let i = 0; i < bs.length; i++) {
+      const uniform = bs[i].every(p => p === bs[i][0]);
+      for (let j = 0; j < bs.length; j++) {
+        if (i === j || (uniform && bs[j].length === 0)) continue;
+        const n = pourAmount(bs[i], bs[j]);
+        if (!n) continue;
+        const next = bs.map(b => b.slice());
+        next[j].push(...next[i].splice(-n));
+        if (search(next, fill)) return true;
+      }
+    }
+    return false;
+  }
+  return search(start.map(b => b.slice()), 0);
+}
+
+function dealBottles() {
+  const pool = Object.entries(mix).flatMap(([potion, amount]) => Array(amount).fill(potion));
+  for (;;) {
+    shuffle(pool);
+    const bottles = [];
+    for (let i = 0; i < pool.length; i += BOTTLE_CAP) bottles.push(pool.slice(i, i + BOTTLE_CAP));
+    if (bottles.some(isComplete)) continue;
+    for (let i = 0; i < level.emptyBottles; i++) bottles.push([]);
+    if (isSolvable(bottles)) return bottles;
+  }
+}
+
+function flaskMix(potion) {
+  const others = Object.keys(POTIONS).filter(p => p !== potion);
+  return {
+    [potion]: level.flask.amount,
+    ...Object.fromEntries(others.map((p, i) => [p, level.flask.others[i]])),
+  };
+}
+
+// Potions whose owners haven't joined yet; once everyone has, any can be brewed.
+function flaskChoices() {
+  const recruitable = COMPANIONS.filter(c => !isUnlocked(c));
+  return (recruitable.length ? recruitable : COMPANIONS).map(c => c.potion);
+}
+
+// The great-flask level that began the current stretch of levels.
+function cycleStart(index) {
+  for (let i = index; i > 0; i--) if (LEVELS[i].flask) return i;
+  return 0;
+}
+
+/* ---------- building the scene ---------- */
+
+function mugIndex() {
+  return state.mugPlaced ? state.bottles.length - 1 : -1;
+}
+
+function buildShelf() {
+  shelfEl.replaceChildren();
+  shelfEl.style.setProperty('--cols', level.cols);
+  flaskAreaEl.style.setProperty('--rows', Math.ceil(state.bottles.length / level.cols));
+  bottleEls = state.bottles.map((_, i) => {
+    const slot = document.createElement('div');
+    slot.className = 'slot';
+    const bottle = document.createElement('button');
+    bottle.className = 'bottle';
+    bottle.innerHTML = '<span class="lip"></span><span class="cork"></span><span class="glass"><span class="liquid"></span></span>';
+    if (i === mugIndex()) {
+      bottle.classList.add('mug');
+      bottle.append(Object.assign(document.createElement('span'), { className: 'handle' }));
+    }
+    bottle.addEventListener('click', () => onBottleClick(i));
+    slot.append(bottle);
+    shelfEl.append(slot);
+    return bottle;
+  });
+}
+
+function flaskEl(potion, onClick) {
+  const slot = document.createElement('div');
+  slot.className = 'flask-slot';
+  const button = document.createElement('button');
+  button.className = 'flask';
+  button.innerHTML = '<span class="lip"></span><span class="neck"></span><span class="glass"><span class="liquid"></span></span>';
+  const liquid = button.querySelector('.liquid');
+  const make = cls => {
+    const el = document.createElement('span');
+    el.className = `${cls} p-${potion}`;
+    el.style.setProperty('--clock', clockDelay());
+    el.style.bottom = '0';
+    if (cls !== 'fill') el.style.height = '100%';
+    return el;
+  };
+  const parts = { slot, button, liquid, ghost: make('ghost'), fill: make('fill'), label: make('label') };
+  liquid.append(parts.ghost, parts.fill, parts.label);
+  button.addEventListener('click', onClick);
+  slot.append(button);
+  return parts;
+}
+
+function buildFlask() {
+  flaskAreaEl.hidden = !target;
+  flaskAreaEl.classList.remove('choosing');
+  if (!target) return;
+  flaskParts = flaskEl(target, onFlaskClick);
+  flaskAreaEl.replaceChildren(flaskParts.slot);
+}
+
+function buildChoices(choices) {
+  flaskAreaEl.hidden = false;
+  flaskAreaEl.classList.add('choosing');
+  flaskAreaEl.replaceChildren(...choices.map(potion => {
+    const parts = flaskEl(potion, () => chooseTarget(potion));
+    parts.label.textContent = POTIONS[potion].name;
+    parts.button.classList.add('choice');
+    parts.button.setAttribute('aria-label', `Brew ${POTIONS[potion].name}`);
+    return parts.slot;
+  }));
+}
+
+function figureEl(companion) {
+  const img = document.createElement('img');
+  img.className = 'figure';
+  img.src = companion.image;
+  img.alt = companion.name;
+  return img;
+}
+
+function companionCard(companion) {
+  const card = document.createElement('div');
+  card.className = 'companion';
+  const info = document.createElement('div');
+  info.className = 'info';
+  const name = document.createElement('h3');
+  name.textContent = companion.name;
+  const desc = document.createElement('p');
+  const skill = document.createElement('span');
+  skill.className = 'skill';
+  skill.textContent = `${companion.skill}: `;
+  desc.append(skill, companion.blurb);
+  const button = document.createElement('button');
+  button.className = 'action';
+  button.addEventListener('click', () => onSkillClick(companion));
+  skillButtons[companion.id] = button;
+  info.append(name, desc, button);
+  card.append(figureEl(companion), info);
+  return card;
+}
+
+function buildParty() {
+  skillButtons = {};
+  const members = COMPANIONS.filter(isUnlocked);
+  if (members.length) {
+    partyEl.replaceChildren(...members.map(companionCard));
+    return;
+  }
+  const note = document.createElement('p');
+  note.className = 'empty';
+  note.textContent = 'Your party is empty. Fill a great flask to recruit its owner.';
+  partyEl.replaceChildren(note);
+}
+
+function buildLegend() {
+  $('#legend').replaceChildren(...Object.keys(mix ?? {}).map(id => {
+    const item = document.createElement('span');
+    const dot = document.createElement('i');
+    dot.className = `p-${id}`;
+    item.append(dot, POTIONS[id].name);
+    return item;
+  }));
+}
+
+/* ---------- rendering ---------- */
+
+function describeBottle(bottle, i) {
+  if (state.choosing) return 'Bottle, not yet filled';
+  const kind = i === mugIndex() ? "Solas's mug" : 'Bottle';
+  if (!bottle.length) return `Empty ${kind.toLowerCase()}`;
+  return `${kind}, bottom to top: ` + bottle.map(p => POTIONS[p].name).join(', ');
+}
+
+// Negative animation delay that puts a newly created element's animations in
+// phase with the page clock.
+function clockDelay() {
+  return `${-Math.round(performance.now())}ms`;
+}
+
+function runsOf(bottle) {
+  const runs = [];
+  for (const potion of bottle) {
+    const last = runs[runs.length - 1];
+    if (last && last.potion === potion) last.count++;
+    else runs.push({ potion, count: 1 });
+  }
+  return runs;
+}
+
+// `fresh` marks units just poured into bottle `fresh.index`; they sit on top,
+// so only the top run grows, starting from the height it had before.
+function layerEl(run, isTop, fresh) {
+  const layer = document.createElement('span');
+  layer.className = `layer p-${run.potion}`;
+  layer.style.height = `${(run.count / BOTTLE_CAP) * 100}%`;
+  layer.style.setProperty('--clock', clockDelay());
+  if (isTop && fresh) {
+    const before = Math.max(run.count - fresh.count, 0);
+    layer.classList.add('fresh');
+    layer.style.setProperty('--from', `${(before / BOTTLE_CAP) * 100}%`);
+  }
+  return layer;
+}
+
+function renderBottles(fresh) {
+  if (bottleEls.length !== state.bottles.length) buildShelf();
+  shelfEl.classList.toggle('aiming', state.aiming !== null);
+  state.bottles.forEach((bottle, i) => {
+    const el = bottleEls[i];
+    const runs = runsOf(bottle);
+    const freshHere = fresh && fresh.index === i ? fresh : null;
+    el.querySelector('.liquid').replaceChildren(...runs.map((run, k) => layerEl(run, k === runs.length - 1, freshHere)));
+    el.classList.toggle('unknown', state.choosing);
+    el.classList.toggle('complete', isComplete(bottle));
+    el.classList.toggle('sealed', isSealed(bottle));
+    el.classList.toggle('selected', selected === i);
+    el.title = describeBottle(bottle, i);
+    el.setAttribute('aria-label', el.title);
+  });
+}
+
+function renderFlask() {
+  if (!target) return;
+  flaskParts.fill.style.height = `${(state.fill / flaskTotal) * 100}%`;
+  flaskParts.label.textContent = `${POTIONS[target].name} ${state.fill} / ${flaskTotal}`;
+  flaskParts.button.setAttribute('aria-label', `Great flask: ${flaskParts.label.textContent}`);
+  flaskParts.button.classList.toggle('ready', selected !== null && flaskPourAmount(state.bottles[selected], state.fill) > 0);
+}
+
+function canUseSkill(companion) {
+  if (busy || state.choosing || progress.charges[companion.id] === 0) return false;
+  if (companion.id === 'dorian') return history.length > 0;
+  if (companion.id === 'solas') return !state.mugPlaced;
+  return true;
+}
+
+function renderSkills() {
+  for (const [id, button] of Object.entries(skillButtons)) {
+    const companion = companionById(id);
+    const aiming = state.aiming === id;
+    button.textContent = aiming ? 'Cancel' : `${companion.action} (${progress.charges[id]})`;
+    button.classList.toggle('aiming', aiming);
+    button.disabled = !aiming && !canUseSkill(companion);
+  }
+}
+
+function render(fresh) {
+  renderBottles(fresh);
+  renderFlask();
+  renderSkills();
+  movesEl.textContent = state.moves;
+  giveUpBtn.disabled = busy || state.choosing;
+}
+
+function setStatus(text) {
+  statusEl.textContent = text;
+}
+
+function goalMessage() {
+  return target
+    ? `Fill the Great Flask with ${POTIONS[target].name}.`
+    : 'Sort every potion into its own bottles.';
+}
+
+function progressMessage() {
+  if (target) return `${flaskTotal - state.fill} ${POTIONS[target].name} still to collect.`;
+  const present = Object.keys(POTIONS).filter(p => countOf(state.bottles, p) > 0);
+  const sorted = present.filter(p => isSorted(state.bottles, p)).length;
+  return `${sorted} of ${present.length} potions sorted.`;
+}
+
+function stuckMessage() {
+  const helpers = COMPANIONS.filter(c => isUnlocked(c) && canUseSkill(c));
+  return helpers.length
+    ? "No pours left. A companion's skill might help, or give up."
+    : `No pours left. Give up to return to level ${cycleStart(levelIndex) + 1}.`;
+}
+
+function shake(el) {
+  el.classList.remove('shake');
+  void el.offsetWidth;
+  el.classList.add('shake');
+}
+
+/* ---------- pouring ---------- */
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function surfaceY(liquidEl, fraction) {
+  const rect = liquidEl.getBoundingClientRect();
+  return rect.bottom - rect.height * fraction;
+}
+
+// Tilts the source bottle over the target (pivoting at its mouth), runs a
+// stream of potion down to the target's surface, and applies the move midway.
+async function animatePour(srcEl, dstSlot, potion, endY, applyMove) {
+  const s = srcEl.parentElement.getBoundingClientRect();
+  const d = dstSlot.getBoundingClientRect();
+  const side = d.left + d.width / 2 >= s.left + s.width / 2 ? 1 : -1;
+  const mouthX = d.left + d.width / 2 - side * 4;
+  const mouthY = d.top - 18;
+
+  srcEl.classList.add('pouring');
+  srcEl.style.transform =
+    `translate(${mouthX - (s.left + s.width / 2)}px, ${mouthY - s.top}px) rotate(${side * 72}deg)`;
+  await wait(320);
+
+  const stream = document.createElement('div');
+  stream.className = `stream p-${potion}`;
+  stream.style.left = `${mouthX - 3}px`;
+  stream.style.top = `${mouthY}px`;
+  stream.style.height = `${Math.max(endY - mouthY, 0)}px`;
+  document.body.append(stream);
+  applyMove();
+  await wait(440);
+
+  stream.remove();
+  srcEl.style.transform = '';
+  await wait(320);
+  srcEl.classList.remove('pouring');
+}
+
+function snapshot() {
+  return { bottles: state.bottles.map(b => b.slice()), fill: state.fill, moves: state.moves, flaskTotal };
+}
+
+async function pour(from, dst, n) {
+  busy = true;
+  history.push(snapshot());
+  const src = state.bottles[from];
+  const potion = src[src.length - 1];
+  const toFlask = dst === 'flask';
+  const dstSlot = toFlask ? flaskParts.slot : bottleEls[dst].parentElement;
+  const endY = toFlask
+    ? surfaceY(flaskParts.liquid, state.fill / flaskTotal)
+    : surfaceY(bottleEls[dst].querySelector('.liquid'), state.bottles[dst].length / BOTTLE_CAP);
+
+  selected = null;
+  render();
+  await animatePour(bottleEls[from], dstSlot, potion, endY, () => {
+    const moved = src.splice(-n);
+    if (toFlask) state.fill += n;
+    else state.bottles[dst].push(...moved);
+    state.moves++;
+    render(toFlask ? null : { index: dst, count: n });
+  });
+  busy = false;
+  render();
+  afterChange(progressMessage());
+}
+
+// Finishes the level if the change won it; otherwise reports `message`, or
+// that the player is stuck.
+function afterChange(message) {
+  if (isWon(state.bottles, state.fill)) {
+    finishLevel();
+    return;
+  }
+  setStatus(hasAnyMove() ? message : stuckMessage());
+}
+
+/* ---------- companion skills ---------- */
+
+function spendCharge(id) {
+  progress.charges[id]--;
+  saveProgress();
+}
+
+function onSkillClick(companion) {
+  if (state.aiming === companion.id) {
+    state.aiming = null;
+    render();
+    setStatus(progressMessage());
+    return;
+  }
+  if (!canUseSkill(companion)) return;
+  if (companion.aims) {
+    state.aiming = companion.id;
+    selected = null;
+    render();
+    setStatus(`${companion.skill}: ${AIM_PROMPTS[companion.id]}`);
+    return;
+  }
+  spendCharge(companion.id);
+  if (companion.id === 'dorian') rewind();
+  if (companion.id === 'solas') setDownMug();
+  if (companion.id === 'imshael') restartLevel();
+}
+
+// The mug isn't part of the move history: rewinding to before it was set down
+// keeps the mug on the table, empty, as it was then.
+function rewind() {
+  const snap = history.pop();
+  if (state.mugPlaced && snap.bottles.length < state.bottles.length) snap.bottles.push([]);
+  state.bottles = snap.bottles;
+  state.fill = snap.fill;
+  state.moves = snap.moves;
+  flaskTotal = snap.flaskTotal;
+  selected = null;
+  render();
+  setStatus(`Dorian bends time. ${progressMessage()}`);
+}
+
+function setDownMug() {
+  state.mugPlaced = true;
+  state.bottles.push([]);
+  selected = null;
+  render();
+  setStatus('Solas sets down his travel mug. Use it like any other container.');
+}
+
+function restartLevel() {
+  resetTo(initialBottles);
+  setStatus(`Imshael smiles: they always return. ${goalMessage()}`);
+}
+
+// Each aimed skill checks the chosen bottle and either returns an error message
+// or changes the bottles and returns what happened.
+const AIMED_SKILLS = {
+  ghilanain(bottle) {
+    const potion = bottle[bottle.length - 1];
+    if (!potion) return { error: 'That bottle is empty.' };
+    if (potion === 'blight') return { error: 'That is already Blight.' };
+    if (potion === target) return { error: `The blight won't touch the ${POTIONS[target].name} you're brewing.` };
+    for (const b of state.bottles) b.forEach((p, k) => { if (p === potion) b[k] = 'blight'; });
+    return { message: `Blight creeps through every drop of ${POTIONS[potion].name}.` };
+  },
+  inquisitor(bottle, i) {
+    if (isSealed(bottle)) return { error: 'That bottle is corked.' };
+    if (new Set(bottle).size < 2) return { error: 'Shaking that bottle would change nothing.' };
+    const before = bottle.join(',');
+    do shuffle(bottle); while (bottle.join(',') === before);
+    shake(bottleEls[i]);
+    return { message: 'The Inquisitor gives the bottle a magic touch.' };
+  },
+  'grey-warden'(bottle) {
+    if (!bottle.length) return { error: 'That bottle is empty.' };
+    if (isSealed(bottle)) return { error: 'That bottle is corked.' };
+    const potion = bottle.pop();
+    return { message: `The Grey Warden drinks a cup of ${POTIONS[potion].name}. Nothing burns like the first cup.` };
+  },
+};
+
+function useAimedSkill(id, i) {
+  const snap = snapshot();
+  const result = AIMED_SKILLS[id](state.bottles[i], i);
+  if (result.error) {
+    setStatus(result.error);
+    shake(bottleEls[i]);
+    return;
+  }
+  history.push(snap);
+  if (target) flaskTotal = state.fill + countOf(state.bottles, target);
+  spendCharge(id);
+  state.aiming = null;
+  render();
+  afterChange(`${result.message} ${progressMessage()}`);
+}
+
+/* ---------- input ---------- */
+
+function select(i) {
+  selected = i;
+  render();
+}
+
+function onBottleClick(i) {
+  if (busy) return;
+  if (state.choosing) {
+    setStatus('Choose a great flask first.');
+    shake(bottleEls[i]);
+    return;
+  }
+  if (state.aiming) {
+    useAimedSkill(state.aiming, i);
+    return;
+  }
+  const bottle = state.bottles[i];
+  if (selected === i) {
+    select(null);
+    return;
+  }
+  const n = selected === null ? 0 : pourAmount(state.bottles[selected], bottle);
+  if (n) {
+    pour(selected, i, n);
+  } else if (isSealed(bottle)) {
+    setStatus(`That bottle of ${POTIONS[bottle[0]].name} is corked.`);
+    shake(bottleEls[i]);
+    select(null);
+  } else {
+    select(bottle.length ? i : null);
+  }
+}
+
+function onFlaskClick() {
+  if (busy) return;
+  if (state.aiming) {
+    setStatus(AIM_PROMPTS[state.aiming]);
+    shake(flaskParts.button);
+    return;
+  }
+  const takesOnly = `The flask takes only ${POTIONS[target].name}.`;
+  if (selected === null) {
+    setStatus(`Pick a bottle first. ${takesOnly}`);
+    shake(flaskParts.button);
+    return;
+  }
+  const n = flaskPourAmount(state.bottles[selected], state.fill);
+  if (n) {
+    pour(selected, 'flask', n);
+    return;
+  }
+  setStatus(`The flask refuses it. ${takesOnly}`);
+  shake(flaskParts.button);
+  select(null);
+}
+
+/* ---------- levels ---------- */
+
+function showWin({ title, text, companion, button, onNext }) {
+  const figure = $('#win-figure');
+  figure.hidden = !companion;
+  if (companion) {
+    figure.src = companion.image;
+    figure.alt = companion.name;
+  }
+  $('#win-title').textContent = title;
+  $('#win-text').textContent = text;
+  const next = $('#win-next');
+  next.textContent = button;
+  next.onclick = onNext;
+  winEl.classList.add('show');
+  next.focus();
+}
+
+function skillText(companion) {
+  const times = companion.uses === 1 ? 'once' : `${companion.uses} times`;
+  return `${companion.skill}: ${companion.blurb} Usable ${times} between great flasks.`;
+}
+
+function finishLevel() {
+  const owner = target && ownerOf(target);
+  const joined = owner && !isUnlocked(owner) ? owner : null;
+  const isLast = levelIndex === LEVELS.length - 1;
+  if (joined) progress.party.push(joined.id);
+  progress.current = isLast ? levelIndex : levelIndex + 1;
+  saveProgress();
+  setStatus(target ? 'The Great Flask is full.' : 'Every potion is sorted.');
+  showWin({
+    title: joined ? `${joined.name} joins your party!` : `Level ${levelIndex + 1} complete`,
+    text: [
+      `Finished in ${state.moves} pours.`,
+      joined && skillText(joined),
+      isLast && 'More brews are on the way.',
+    ].filter(Boolean).join(' '),
+    companion: joined,
+    button: isLast ? 'Play this level again' : 'Next level',
+    onNext: () => startLevel(progress.current),
+  });
+}
+
+function freshState(bottles) {
+  return { bottles, fill: 0, moves: 0, mugPlaced: false, choosing: false, aiming: null };
+}
+
+function resetTo(bottles) {
+  state = freshState(bottles.map(b => b.slice()));
+  flaskTotal = target ? mix[target] : 0;
+  history = [];
+  selected = null;
+  winEl.classList.remove('show');
+  buildShelf();
+  render();
+  setStatus(goalMessage());
+}
+
+function beginLevel(potion, levelMix) {
+  target = potion;
+  mix = levelMix;
+  initialBottles = dealBottles();
+  buildFlask();
+  buildLegend();
+  resetTo(initialBottles);
+}
+
+function chooseTarget(potion) {
+  if (busy) return;
+  beginLevel(potion, flaskMix(potion));
+}
+
+// Until a flask is chosen the shelf shows the right number of bottles, all
+// empty and marked with a question mark.
+function offerChoices(choices) {
+  target = null;
+  mix = null;
+  const units = level.flask.amount + level.flask.others.reduce((sum, n) => sum + n, 0);
+  const count = units / BOTTLE_CAP + level.emptyBottles;
+  state = freshState(Array.from({ length: count }, () => []));
+  state.choosing = true;
+  history = [];
+  selected = null;
+  winEl.classList.remove('show');
+  buildChoices(choices);
+  buildLegend();
+  buildShelf();
+  render();
+  setStatus('Choose which great flask to brew. Its owner will join your party.');
+}
+
+// Reaching a great-flask level starts a new stretch, so every skill recharges.
+function startLevel(index) {
+  levelIndex = index;
+  level = LEVELS[index];
+  progress.current = index;
+  if (level.flask) progress.charges = fullCharges();
+  saveProgress();
+  $('#level-num').textContent = index + 1;
+  buildParty();
+  if (level.flask) offerChoices(flaskChoices());
+  else beginLevel(null, level.mix);
+}
+
+function giveUp() {
+  const start = cycleStart(levelIndex);
+  if (busy || !confirm(`Give up? You'll go back to level ${start + 1} and choose a great flask again.`)) return;
+  startLevel(start);
+}
+
+function newGame() {
+  if (busy || !confirm('Start over from level 1? Your companions will leave the party.')) return;
+  progress = emptyProgress();
+  startLevel(0);
+}
+
+giveUpBtn.addEventListener('click', giveUp);
+$('#new-game').addEventListener('click', newGame);
+$('#level-count').textContent = LEVELS.length;
+
+startLevel(progress.current);
+</script>
+</body>
+</html>
