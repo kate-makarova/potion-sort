@@ -16,7 +16,7 @@
     --bottle-w: 50px;
     /* The vial pictures are 117 wide; the small one is 318 tall, the great flask 654. */
     --bottle-h: calc(var(--bottle-w) * 318 / 117);
-    --row-gap: 22px;
+    --row-gap: 30px;
     --col-gap: 18px;
   }
 
@@ -70,23 +70,30 @@
 
   .controls { display: flex; gap: 8px; }
 
+  /* Buttons are the metal plate from the UI picture, stretched as a 9-slice:
+     in the 310×100 picture the end caps are 52 px wide, the rims 19 and 23 px. */
   button.action {
     font: 600 0.95rem "EB Garamond", Georgia, serif;
     color: var(--ink);
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(224, 184, 102, 0.45);
-    border-radius: 8px;
-    padding: 6px 14px;
+    text-shadow: 0 1px 2px #000;
+    background: none;
+    border-style: solid;
+    border-width: 7px 18px 8px;
+    border-image: url("assets/ui-button.png") 19 52 23 fill / 7px 18px 8px stretch;
+    padding: 3px 6px;
     cursor: pointer;
+    transition: filter 0.15s;
   }
-  button.action:hover:not(:disabled) { background: rgba(224, 184, 102, 0.15); }
-  button.action:disabled { opacity: 0.4; cursor: default; }
+  button.action:hover:not(:disabled) { filter: brightness(1.2); }
+  button.action:active:not(:disabled),
+  button.action.aiming { border-image-source: url("assets/ui-button-active.png"); color: #fff6e0; }
+  button.action:disabled { filter: grayscale(0.6) brightness(0.65); cursor: default; }
+  button.action:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
   /* Give up glistens once there is nothing else left to do. */
   button.action.urge {
     position: relative;
     overflow: hidden;
-    border-color: var(--gold);
     animation: urge-glow 1.4s ease-in-out infinite;
   }
   button.action.urge::after {
@@ -98,8 +105,8 @@
     pointer-events: none;
   }
   @keyframes urge-glow {
-    0%, 100% { box-shadow: 0 0 4px rgba(224, 184, 102, 0.4); }
-    50% { box-shadow: 0 0 16px rgba(224, 184, 102, 0.9); }
+    0%, 100% { filter: drop-shadow(0 0 2px rgba(224, 184, 102, 0.5)); }
+    50% { filter: drop-shadow(0 0 8px rgba(224, 184, 102, 1)); }
   }
   @keyframes glisten {
     from { background-position: 150% 0; }
@@ -120,18 +127,42 @@
     justify-content: center;
     gap: 32px;
     padding: 28px 0 10px;
-    border-bottom: 6px solid #3a2a1e;
-    box-shadow: 0 10px 18px -10px rgba(0, 0, 0, 0.8);
+    --pitch: calc(var(--bottle-w) + var(--col-gap));
+    /* below the bottom row: room for its shelf's brackets */
+    --bracket-room: calc(var(--pitch) * 1.4);
   }
 
   #shelf {
     display: grid;
     grid-template-columns: repeat(var(--cols, 4), var(--bottle-w));
+    grid-auto-rows: var(--bottle-h);
     gap: var(--row-gap) var(--col-gap);
+    padding-bottom: var(--bracket-room);
   }
 
+  /* One wooden shelf per row, built from the picture's left end, as many
+     middle sections as needed and its right end. In the picture one section
+     (one ring) is 170 px wide, the ends 258 px, everything 290 px tall, ring
+     centres 48 px down and the ends reach 88 px past their ring's section. */
+  .plank {
+    grid-column: 1 / -1;
+    align-self: start;
+    justify-self: start;
+    display: flex;
+    height: calc(var(--pitch) * 290 / 170);
+    /* ring centre under the bottle's base, which is 95% down the vial picture */
+    margin-top: calc(var(--bottle-h) * 0.95 - var(--pitch) * 48 / 170);
+    margin-left: calc((var(--bottle-w) - var(--pitch)) / 2 - var(--pitch) * 88 / 170);
+    pointer-events: none;
+    filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.55));
+  }
+  .plank span { flex: none; height: 100%; background: url("assets/shelf-mid.png") 0 0 / auto 100% repeat-x; }
+  .plank .end { width: calc(var(--pitch) * 258 / 170); background: url("assets/shelf-left.png") 0 0 / 100% 100%; }
+  .plank .end.right { background-image: url("assets/shelf-right.png"); }
+  .plank .mid { width: calc(var(--pitch) * (var(--cols) - 2)); }
+
   /* ---------- small bottles ---------- */
-  .slot { position: relative; width: var(--bottle-w); height: var(--bottle-h); }
+  .slot { position: relative; z-index: 1; width: var(--bottle-w); height: var(--bottle-h); }
 
   /* A vial is its picture over the liquid. The picture is drawn from slightly
      above, so the bottom, the surface and the line between two potions are
@@ -149,7 +180,7 @@
     cursor: pointer;
   }
   .bottle {
-    transform-origin: 50% 0;
+    transform-origin: 50% 9%; /* the mouth; see VIAL_MOUTH */
     transition: transform 0.3s ease;
   }
 
@@ -302,14 +333,15 @@
 
   /* The Grey Warden drinks: the bottle tips back, the top drains, a puff rises. */
   .bottle.fx-drink { animation: drink-tilt 1s ease-in-out; }
-  /* The sip sits on top of everything, over the new surface, until it drains. */
-  .layer.drink-sip {
+  /* Potion leaving a bottle (poured or drunk) sits on top of everything, over
+     the new surface, until it drains. */
+  .layer.drain {
     order: 2;
     z-index: 2;
-    height: calc(25% + var(--ell));
     box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.3);
-    animation: sip-drain 0.6s ease-in 0.25s forwards;
+    animation: drain var(--drain-time, 0.42s) ease-in var(--drain-delay, 0s) forwards;
   }
+  .fx-drink .drain { height: calc(25% + var(--ell)); --drain-time: 0.6s; --drain-delay: 0.25s; }
   .drink-puff {
     position: absolute;
     top: -8px;
@@ -326,7 +358,7 @@
   @keyframes drink-tilt {
     30%, 65% { translate: 0 -12px; rotate: -16deg; }
   }
-  @keyframes sip-drain { to { height: 0; margin-bottom: 0; } }
+  @keyframes drain { to { height: 0; margin-bottom: 0; } }
   @keyframes drink-puff {
     0% { opacity: 0.9; transform: translateY(0) scale(0.6); }
     100% { opacity: 0; transform: translateY(-36px) scale(1.7); }
@@ -334,7 +366,6 @@
 
   /* Companions rest while a great flask is filled. */
   .party.resting .companion { opacity: 0.5; }
-  button.action.aiming { background: rgba(224, 184, 102, 0.25); border-color: var(--gold); }
 
   .cork {
     z-index: 2;
@@ -343,7 +374,9 @@
     transition: opacity 0.2s, transform 0.25s cubic-bezier(.3,1.6,.6,1);
   }
   .bottle.complete .cork { opacity: 1; transform: none; }
-  .bottle.pouring { z-index: 10; transition: transform 0.3s ease-in-out; }
+  .bottle.pouring { z-index: 10; transition: transform 0.34s ease-in-out; }
+  /* A tipped bottle's surface is no longer an oval facing us. */
+  .bottle.pouring .surface { visibility: hidden; }
 
   /* Solas's travel mug: a leather band round the vial and a handle */
   .bottle.mug::after {
@@ -477,6 +510,7 @@
     display: flex;
     flex: none;
     height: var(--area-h);
+    margin-bottom: var(--bracket-room);
   }
   .flask-area[hidden] { display: none; }
   .flask-slot { position: relative; width: calc(var(--area-h) * 117 / 654); height: 100%; }
@@ -548,17 +582,23 @@
     50% { opacity: 1; }
   }
 
+  /* The stream falls from the mouth, then its tail follows it down. */
   .stream {
     position: fixed;
     z-index: 9;
-    width: 6px;
+    width: 5px;
+    margin-left: -2.5px;
     border-radius: 3px;
-    background: var(--c);
+    background: linear-gradient(90deg,
+      color-mix(in srgb, var(--c) 70%, black), var(--c) 35%,
+      color-mix(in srgb, var(--c) 60%, white) 50%, var(--c) 65%);
     transform-origin: top;
-    animation: stream 0.42s ease-out;
+    animation: stream-fall 0.14s ease-in both;
     pointer-events: none;
   }
-  @keyframes stream { from { transform: scaleY(0); } }
+  .stream.ending { transform-origin: bottom; animation: stream-end 0.16s ease-in forwards; }
+  @keyframes stream-fall { from { transform: scaleY(0); } }
+  @keyframes stream-end { to { transform: scaleY(0); } }
 
 
   /* ---------- party ---------- */
@@ -569,37 +609,65 @@
     gap: 12px;
   }
   .party .empty { color: var(--ink-dim); font-style: italic; text-align: center; }
+  /* Cards and dialogs share the ornate frame from the UI picture, as a 9-slice
+     (112 px corners in the 832×568 picture). Its inside is transparent, so the
+     panel colour is painted underneath, inset to stay within the metal. */
+  .companion, .card {
+    --fw: 40px;
+    position: relative;
+    border-style: solid;
+    border-width: var(--fw);
+    border-image: url("assets/ui-frame.png") 112 / var(--fw) stretch;
+    background: radial-gradient(ellipse at 50% 35%, #2f2338, #1c1422 80%) center / calc(100% - var(--fw) * 0.24) calc(100% - var(--fw) * 0.24) no-repeat border-box;
+  }
   .companion {
     display: flex;
     align-items: center;
     gap: 12px;
-    width: min(100%, 330px);
-    padding: 10px 12px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(224, 184, 102, 0.3);
-    border-radius: 12px;
+    width: min(100%, 370px);
+    padding: 0;
   }
-  .companion .info { flex: 1; min-width: 0; }
-  .companion h3 { margin: 0; font: 700 1rem Cinzel, Georgia, serif; color: var(--gold); }
-  .companion p { margin: 2px 0 6px; font-size: 0.95rem; color: var(--ink-dim); }
+  .companion .info { flex: 1; min-width: 0; text-align: center; }
+  .companion p { margin: 4px 0 8px; font-size: 0.95rem; color: var(--ink-dim); text-align: left; }
   .companion .skill { display: block; color: var(--ink); font-weight: 600; }
 
-  .figure {
+  /* Names sit on the banner between two flourishes. */
+  .companion h3, .card h2 {
+    margin: 0;
+    padding: 13px 8px;
+    font: 700 1rem Cinzel, Georgia, serif;
+    color: var(--gold);
+    background: url("assets/ui-banner.png") center / 100% 100% no-repeat;
+  }
+
+  /* A figure stands on the pedestal of its portrait frame (19% up the picture). */
+  .portrait {
+    --pw: 92px;
+    position: relative;
     flex: none;
     display: block;
-    height: 120px;
-    width: auto;
+    width: var(--pw);
+    aspect-ratio: 280 / 432;
+    background: url("assets/ui-portrait.png") 0 0 / 100% 100%;
+  }
+  .portrait[hidden] { display: none; }
+  .figure {
+    position: absolute;
+    left: 50%;
+    bottom: 19%;
+    height: 74%;
+    max-width: 90%;
+    object-fit: contain;
+    object-position: bottom;
+    translate: -50% 0;
     filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6));
   }
-  .card .figure {
-    height: 280px;
-    max-width: 100%;
+  .card > .portrait {
+    --pw: 180px;
     margin: 0 auto 14px;
-    object-fit: contain;
-    filter: drop-shadow(0 0 18px rgba(224, 184, 102, 0.45));
     animation: arrive 0.6s ease-out;
   }
-  .card .figure[hidden] { display: none; }
+  .card > .portrait .figure { filter: drop-shadow(0 0 14px rgba(224, 184, 102, 0.45)); }
   @keyframes arrive { from { transform: scale(0.6); opacity: 0; } }
 
   /* ---------- legend ---------- */
@@ -631,15 +699,13 @@
   }
   #win.show, #finale.show, #stuck.show { display: flex; }
   .card {
-    max-width: 380px;
-    padding: 28px 24px;
+    --fw: 52px;
+    max-width: 440px;
+    padding: 4px 6px;
     text-align: center;
-    background: #241a2c;
-    border: 1px solid rgba(224, 184, 102, 0.5);
-    border-radius: 14px;
-    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+    filter: drop-shadow(0 20px 30px rgba(0, 0, 0, 0.6));
   }
-  .card h2 { font-family: Cinzel, Georgia, serif; color: var(--gold); margin: 0 0 10px; }
+  .card h2 { margin: 0 24px 10px; padding: 16px 30px; font-size: 1.25rem; }
   .card p { margin: 0 0 20px; font-size: 1.1rem; white-space: pre-line; }
 
   /* Final level: segments below the top two are hidden until uncovered. */
@@ -657,9 +723,9 @@
     position: relative;
     max-width: 760px;
     overflow: hidden;
-    padding: 32px 24px 26px;
+    padding: 8px 10px;
   }
-  .finale-card h2 { position: relative; font-size: 1.7rem; }
+  .finale-card h2 { position: relative; font-size: 1.5rem; }
   .finale-card p { position: relative; margin-top: 14px; }
   .finale-party {
     position: relative;
@@ -670,18 +736,17 @@
     gap: 6px 14px;
   }
   .finale-party figure { margin: 0; }
-  .finale-party .figure {
-    height: 150px;
+  .finale-party .portrait {
+    --pw: 96px;
     margin: 0 auto;
     animation: arrive 0.6s ease-out both;
   }
   .finale-party figcaption { font: 700 0.85rem Cinzel, Georgia, serif; color: var(--gold); }
-  .card { position: relative; }
   .dialog-close {
     all: unset;
     position: absolute;
-    top: 8px;
-    right: 12px;
+    top: -6px;
+    right: -4px;
     font-size: 1.6rem;
     line-height: 1;
     color: var(--ink-dim);
@@ -707,10 +772,12 @@
   }
 
   @media (max-width: 560px) {
-    .finale-party .figure { height: 96px; }
+    .finale-party .portrait { --pw: 70px; }
+    .companion { --fw: 32px; }
+    .card { --fw: 40px; }
     :root {
       --bottle-w: 40px;
-      --row-gap: 18px;
+      --row-gap: 24px;
       --col-gap: 10px;
     }
     h1 { font-size: 1.3rem; }
@@ -746,7 +813,7 @@
 
 <div id="win" role="dialog" aria-modal="true" aria-labelledby="win-title">
   <div class="card">
-    <img class="figure" id="win-figure" alt="" hidden>
+    <span class="portrait" id="win-portrait" hidden><img class="figure" id="win-figure" alt=""></span>
     <h2 id="win-title"></h2>
     <p id="win-text"></p>
     <button class="action" id="win-next"></button>
@@ -1226,9 +1293,18 @@ function buildShelf() {
   shelfEl.replaceChildren();
   shelfEl.style.setProperty('--cols', level.cols);
   flaskAreaEl.style.setProperty('--rows', Math.ceil(state.bottles.length / level.cols));
+  const rows = Math.ceil(state.bottles.length / level.cols);
+  for (let r = 0; r < rows; r++) {
+    const plank = document.createElement('div');
+    plank.className = 'plank';
+    plank.style.gridRow = r + 1;
+    plank.innerHTML = '<span class="end"></span><span class="mid"></span><span class="end right"></span>';
+    shelfEl.append(plank);
+  }
   bottleEls = state.bottles.map((_, i) => {
     const slot = document.createElement('div');
     slot.className = 'slot';
+    slot.style.gridArea = `${Math.floor(i / level.cols) + 1} / ${(i % level.cols) + 1}`;
     const bottle = document.createElement('button');
     bottle.className = 'bottle';
     bottle.innerHTML = '<span class="liquid"></span><img class="glass" src="assets/vial.png" alt=""><img class="cork" src="assets/cork.png" alt="">';
@@ -1287,12 +1363,16 @@ function buildChoices(choices) {
   }));
 }
 
-function figureEl(companion) {
+// The companion standing in a portrait frame.
+function portraitEl(companion) {
+  const portrait = document.createElement('span');
+  portrait.className = 'portrait';
   const img = document.createElement('img');
   img.className = 'figure';
   img.src = companion.image;
   img.alt = companion.name;
-  return img;
+  portrait.append(img);
+  return portrait;
 }
 
 function companionCard(companion) {
@@ -1312,7 +1392,7 @@ function companionCard(companion) {
   button.addEventListener('click', () => onSkillClick(companion));
   skillButtons[companion.id] = button;
   info.append(name, desc, button);
-  card.append(figureEl(companion), info);
+  card.append(portraitEl(companion), info);
   return card;
 }
 
@@ -1497,7 +1577,7 @@ const EFFECTS = {
   reveal: (el, color) => [[el, effectSpan(`reveal-burst p-${color}`, '?')]],
   blight: el => [[el.querySelector('.liquid'), effectSpan('blight-wave')]],
   drink: (el, color) => [
-    [el.querySelector('.liquid'), effectSpan(`layer drink-sip p-${color}`)],
+    [el.querySelector('.liquid'), effectSpan(`layer drain p-${color}`)],
     [el, effectSpan(`drink-puff p-${color}`)],
   ],
 };
@@ -1586,32 +1666,49 @@ function surfaceY(liquidEl, fraction) {
   return rect.bottom - rect.height * fraction;
 }
 
-// Tilts the source bottle over the target (pivoting at its mouth), runs a
-// stream of potion down to the target's surface, and applies the move midway.
-async function animatePour(srcEl, dstSlot, potion, endY, applyMove) {
+// Where each picture's opening is, as a share of its height.
+const VIAL_MOUTH = 0.09;
+const FLASK_MOUTH = 0.04;
+
+// Tips the source bottle about its mouth until the mouth's lower edge hangs
+// over the target's opening, runs a stream down to the target's surface, then
+// applies the move as the stream lands while the poured units drain away.
+// `fullness` is how full the source is: emptier bottles tip further.
+async function animatePour({ srcEl, dstSlot, dstMouth, potion, count, fullness, endY, applyMove }) {
   const s = srcEl.parentElement.getBoundingClientRect();
   const d = dstSlot.getBoundingClientRect();
   const side = d.left + d.width / 2 >= s.left + s.width / 2 ? 1 : -1;
-  const mouthX = d.left + d.width / 2 - side * 4;
-  const mouthY = d.top - 18;
+  const angle = (100 - 30 * fullness) * Math.PI / 180;
+  const lip = s.width * 0.33; // from the middle of the mouth to its edge
+  const streamX = d.left + d.width / 2;
+  const streamY = d.top + d.height * dstMouth - 6;
+  const pivotX = streamX - side * lip * Math.cos(angle);
+  const pivotY = streamY - lip * Math.sin(angle);
 
   srcEl.classList.add('pouring');
   srcEl.style.transform =
-    `translate(${mouthX - (s.left + s.width / 2)}px, ${mouthY - s.top}px) rotate(${side * 72}deg)`;
-  await wait(320);
+    `translate(${pivotX - (s.left + s.width / 2)}px, ${pivotY - (s.top + s.height * VIAL_MOUTH)}px) rotate(${side * angle}rad)`;
+  await wait(340);
 
   const stream = document.createElement('div');
   stream.className = `stream p-${potion}`;
-  stream.style.left = `${mouthX - 3}px`;
-  stream.style.top = `${mouthY}px`;
-  stream.style.height = `${Math.max(endY - mouthY, 0)}px`;
+  stream.style.left = `${streamX}px`;
+  stream.style.top = `${streamY}px`;
+  stream.style.height = `${Math.max(endY - streamY, 0)}px`;
   document.body.append(stream);
-  applyMove();
-  await wait(440);
+  await wait(120);
 
+  applyMove();
+  const drain = layerEl({ potion, count }, false, null);
+  drain.classList.add('drain');
+  srcEl.querySelector('.liquid').append(drain);
+  await wait(420);
+
+  stream.classList.add('ending');
+  await wait(160);
   stream.remove();
   srcEl.style.transform = '';
-  await wait(320);
+  await wait(340);
   srcEl.classList.remove('pouring');
 }
 
@@ -1639,12 +1736,21 @@ async function pour(from, dst, n) {
 
   selected = null;
   render();
-  await animatePour(bottleEls[from], dstSlot, potion, endY, () => {
-    const moved = src.splice(-n);
-    if (toFlask) state.fill += n;
-    else state.bottles[dst].push(...moved);
-    state.moves++;
-    render(toFlask ? null : { index: dst, count: n });
+  await animatePour({
+    srcEl: bottleEls[from],
+    dstSlot,
+    dstMouth: toFlask ? FLASK_MOUTH : VIAL_MOUTH,
+    potion,
+    count: n,
+    fullness: src.length / BOTTLE_CAP,
+    endY,
+    applyMove: () => {
+      const moved = src.splice(-n);
+      if (toFlask) state.fill += n;
+      else state.bottles[dst].push(...moved);
+      state.moves++;
+      render(toFlask ? null : { index: dst, count: n });
+    },
   });
   busy = false;
   const opened = updateLocks();
@@ -1889,7 +1995,7 @@ function onFlaskClick() {
 
 function showWin({ title, text, companion, button, onNext }) {
   const figure = $('#win-figure');
-  figure.hidden = !companion;
+  $('#win-portrait').hidden = !companion;
   if (companion) {
     figure.src = companion.image;
     figure.alt = companion.name;
@@ -1938,11 +2044,11 @@ function finishLevel() {
 function showFinale() {
   $('#finale-party').replaceChildren(...COMPANIONS.map((companion, k) => {
     const figure = document.createElement('figure');
-    const img = figureEl(companion);
-    img.style.animationDelay = `${k * 0.15}s`;
+    const portrait = portraitEl(companion);
+    portrait.style.animationDelay = `${k * 0.15}s`;
     const caption = document.createElement('figcaption');
     caption.textContent = companion.name;
-    figure.append(img, caption);
+    figure.append(portrait, caption);
     return figure;
   }));
   const colors = Object.keys(POTIONS);
