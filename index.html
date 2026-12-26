@@ -184,7 +184,7 @@
     transition: transform 0.3s ease;
   }
 
-  .glass, .cork {
+  .glass, .cork, .casing {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -259,6 +259,47 @@
   @keyframes lock-glow {
     0%, 100% { opacity: 0.8; }
     50% { opacity: 1; }
+  }
+
+  /* Red lyrium round a frozen bottle; its contents stay in view. */
+  .casing { z-index: 3; display: none; }
+  .bottle.encased { cursor: not-allowed; }
+  .bottle.encased .casing { display: block; }
+  .casing.shatter { display: block; animation: casing-shatter 0.9s ease-out forwards; }
+  @keyframes casing-shatter {
+    30% { opacity: 1; transform: scale(1.04); filter: brightness(1.8) drop-shadow(0 0 8px #ff3b3b); }
+    100% { opacity: 0; transform: scale(1.2) translateY(8%); filter: brightness(1.4) blur(2px); }
+  }
+
+  /* An Inquisition sign floating in the middle of segment --at */
+  .sign {
+    position: absolute;
+    z-index: 2;
+    left: 50%;
+    width: 64%;
+    bottom: calc((var(--at) + 0.5) * 100% / 4);
+    translate: -50% 50%;
+    pointer-events: none;
+    filter: brightness(1.25) drop-shadow(0 0 1px #fff3c4) drop-shadow(0 0 4px rgba(255, 214, 110, 0.95));
+    animation: sign-float 3s ease-in-out infinite;
+  }
+  @keyframes sign-float {
+    50% { transform: translateY(-8%) rotate(4deg); }
+  }
+  /* Its segment reached the top: it rises out of the bottle, glowing. */
+  .sign-rise {
+    position: absolute;
+    z-index: 4;
+    left: 50%;
+    width: 40%;
+    bottom: calc(var(--liq-bottom) + var(--liq-h) * (var(--at) + 0.5) / 4);
+    translate: -50% 50%;
+    pointer-events: none;
+    animation: sign-rise 1.2s ease-out forwards;
+  }
+  @keyframes sign-rise {
+    55% { opacity: 1; transform: translateY(-140%) scale(1.5); filter: drop-shadow(0 0 8px #ffd77a) brightness(1.4); }
+    100% { opacity: 0; transform: translateY(-260%) scale(0.8); filter: drop-shadow(0 0 4px #ffd77a); }
   }
 
   /* Revealing a hidden bottle */
@@ -863,26 +904,26 @@ const FLASK_LEVEL = { cols: 4, bottles: 16, emptyBottles: 1, flask: { amount: 12
 
 // A chapter is a great-flask level followed by three sorting levels, won by
 // sorting every potion into its own bottles; the last chapter is a great flask
-// alone. Each chapter's sorting levels share a challenge: `emptyBottles` start
-// empty, `slack` free slots are spread over the other bottles, and `locks`
-// hides three full bottles behind question marks. With 'same' all three share
-// one colour and open together once any bottle of that colour is full; with
-// 'different' each opens on its own colour.
+// and the final level. Each chapter's sorting levels share a challenge:
+// `emptyBottles` start empty, `slack` free slots are spread over the other
+// bottles, and `locks` full bottles hide behind question marks of different
+// colours, each opening once a bottle of its colour is full. `lyrium` bottles
+// are encased in red lyrium, and as many Inquisition signs float in inner
+// segments of other bottles; each sign that reaches the top of its bottle frees
+// an encased one. Only the top `visibleTop` segments of each bottle can be
+// seen: a hidden segment shows once fewer than that many sit above it, and
+// stays shown.
 const SORT_SIZES = [{ cols: 6, bottles: 18 }, { cols: 5, bottles: 20 }, { cols: 6, bottles: 24 }];
 const CHAPTER_CHALLENGES = [
-  { emptyBottles: 2, slack: 0 },
   { emptyBottles: 1, slack: 4 },
   { emptyBottles: 0, slack: 8 },
-  { emptyBottles: 0, slack: 8, locks: 'same' },
-  { emptyBottles: 0, slack: 8, locks: 'different' },
+  { emptyBottles: 0, slack: 8, locks: 3 },
+  { emptyBottles: 0, slack: 8, lyrium: 3 },
+  { emptyBottles: 0, slack: 8, visibleTop: 1 },
 ];
-const LOCK_COUNT = 3;
 
-// Once the last companion has joined comes one final sorting level that adds
-// three different-colour locks to a shelf where only the top `visibleTop`
-// segments of each bottle can be seen. A hidden segment
-// shows once fewer than that many segments sit above it, and stays shown.
-const FINAL_LEVEL = { cols: 4, bottles: 12, emptyBottles: 0, slack: 4, locks: 'different', visibleTop: 1, final: true };
+// Once the last companion has joined comes one final sorting level with every challenge.
+const FINAL_LEVEL = { cols: 4, bottles: 12, emptyBottles: 0, slack: 4, locks: 2, lyrium: 2, visibleTop: 1, final: true };
 
 const LEVELS = [
   ...CHAPTER_CHALLENGES.flatMap(challenge => [FLASK_LEVEL, ...SORT_SIZES.map(size => ({ ...size, ...challenge }))]),
@@ -1055,17 +1096,30 @@ function hiddenAfter(bottle, h) {
   return level.visibleTop ? Math.min(h, Math.max(0, bottle.length - level.visibleTop)) : 0;
 }
 
-// Locks are { index, color, open }. A closed bottle can't be seen or touched.
+// Locks are { index, color, open } for a question mark, which hides its bottle,
+// or { index, lyrium: true, open } for red lyrium, which leaves its contents in
+// view. A closed bottle can't be touched.
 function isClosed(locks, i) {
   return locks.some(lock => lock.index === i && !lock.open);
 }
 
-// Each closed lock opens once some open bottle of its colour is full; it then
-// stays open.
-function openLocks(bottles, hidden, locks) {
-  return locks.map(lock => lock.open ? lock : {
-    ...lock,
-    open: bottles.some((b, i) => !isClosed(locks, i) && isComplete(b, hidden[i]) && b[0] === lock.color),
+// Signs are { index, at, out }: an Inquisition sign floating in segment `at` of
+// bottle `index`. It is out once nothing sits above that segment.
+function extractSigns(bottles, signs) {
+  return signs.map(sign => sign.out || bottles[sign.index].length > sign.at + 1 ? sign : { ...sign, out: true });
+}
+
+// A question mark opens once some open bottle of its colour is full; it then
+// stays open. Red lyrium breaks in order, one bottle for each sign that is out.
+function openLocks(bottles, hidden, locks, signs) {
+  const freed = signs.filter(sign => sign.out).length;
+  let rank = 0;
+  return locks.map(lock => {
+    if (lock.lyrium) return { ...lock, open: rank++ < freed };
+    return lock.open ? lock : {
+      ...lock,
+      open: bottles.some((b, i) => !isClosed(locks, i) && isComplete(b, hidden[i]) && b[0] === lock.color),
+    };
   });
 }
 
@@ -1090,18 +1144,21 @@ function shuffle(arr) {
 }
 
 // Open bottles are interchangeable, so they're sorted in the key; closed ones
-// keep their position because their lock belongs to that spot.
-function positionKey(bs, hs, fill, locks) {
-  const entry = i => hs[i] + ':' + bs[i].join(',');
+// keep their position because their lock belongs to that spot. A sign still
+// in a bottle goes with it.
+function positionKey(bs, hs, fill, locks, signs) {
+  const sign = i => signs.filter(s => s.index === i && !s.out).map(s => '*' + s.at).join('');
+  const entry = i => hs[i] + ':' + bs[i].join(',') + sign(i);
   const closed = locks.filter(l => !l.open).map(l => l.index + '=' + entry(l.index));
   const open = bs.flatMap((_, i) => isClosed(locks, i) ? [] : [entry(i)]).sort();
   return fill + '#' + closed.join(';') + '#' + open.join('|');
 }
 
-// Every position one pour away from `pos` ({ bs, hs, fill, locks }: bottles,
-// hidden counts, flask fill and locks), playing by the player's rules. A pour
-// into the flask never hurts, so when one is possible it is the only option.
-function nextPositions({ bs, hs, fill, locks }) {
+// Every position one pour away from `pos` ({ bs, hs, fill, locks, signs }:
+// bottles, hidden counts, flask fill, locks and signs), playing by the player's
+// rules. A pour into the flask never hurts, so when one is possible it is the
+// only option.
+function nextPositions({ bs, hs, fill, locks, signs }) {
   const pourFrom = (i, n) => {
     const next = bs.map(b => b.slice());
     const moved = next[i].splice(-n);
@@ -1113,7 +1170,7 @@ function nextPositions({ bs, hs, fill, locks }) {
     const n = flaskPourAmount(bs[i], fill, hs[i]);
     if (!n) continue;
     const { next, nextHidden } = pourFrom(i, n);
-    return [{ bs: next, hs: nextHidden, fill: fill + n, locks }];
+    return [{ bs: next, hs: nextHidden, fill: fill + n, locks, signs }];
   }
   const positions = [];
   for (let i = 0; i < bs.length; i++) {
@@ -1126,7 +1183,8 @@ function nextPositions({ bs, hs, fill, locks }) {
       if (!n) continue;
       const { next, nextHidden, moved } = pourFrom(i, n);
       next[j].push(...moved);
-      positions.push({ bs: next, hs: nextHidden, fill, locks: openLocks(next, nextHidden, locks) });
+      const nextSigns = extractSigns(next, signs);
+      positions.push({ bs: next, hs: nextHidden, fill, locks: openLocks(next, nextHidden, locks, nextSigns), signs: nextSigns });
     }
   }
   return positions;
@@ -1134,13 +1192,13 @@ function nextPositions({ bs, hs, fill, locks }) {
 
 // Depth-first search for a win by pouring alone. Returns true or false, or
 // null when it ran out of budget before finding out either way.
-function solve(start, startHidden, startLocks, budget = 50000) {
+function solve(start, startHidden, startLocks, startSigns, budget = 50000) {
   const seen = new Set();
   let gaveUp = false;
 
   function search(pos) {
     if (isWon(pos.bs, pos.hs, pos.fill)) return true;
-    const k = positionKey(pos.bs, pos.hs, pos.fill, pos.locks);
+    const k = positionKey(pos.bs, pos.hs, pos.fill, pos.locks, pos.signs);
     if (seen.has(k)) return false;
     if (seen.size > budget) {
       gaveUp = true;
@@ -1149,13 +1207,13 @@ function solve(start, startHidden, startLocks, budget = 50000) {
     seen.add(k);
     return nextPositions(pos).some(search);
   }
-  if (search({ bs: start.map(b => b.slice()), hs: startHidden.slice(), fill: 0, locks: startLocks })) return true;
+  if (search({ bs: start.map(b => b.slice()), hs: startHidden.slice(), fill: 0, locks: startLocks, signs: startSigns })) return true;
   return gaveUp ? null : false;
 }
 
 // Deals that take too long to prove are treated as unsolvable and reshuffled.
-function isSolvable(start, startHidden, startLocks) {
-  return solve(start, startHidden, startLocks) === true;
+function isSolvable(start, startHidden, startLocks, startSigns) {
+  return solve(start, startHidden, startLocks, startSigns) === true;
 }
 
 // Progress that pouring can never undo: corked bottles, uncovered segments,
@@ -1171,14 +1229,14 @@ function progressScore({ bs, hs, fill, locks }) {
 // out of budget, which proves nothing.
 const PROGRESS_BUDGET = 20000;
 function canMakeProgress() {
-  const start = { bs: state.bottles, hs: state.hidden, fill: state.fill, locks: state.locks };
+  const start = { bs: state.bottles, hs: state.hidden, fill: state.fill, locks: state.locks, signs: state.signs };
   const startScore = progressScore(start);
   const seen = new Set();
   const stack = [start];
   while (stack.length) {
     const pos = stack.pop();
     if (isWon(pos.bs, pos.hs, pos.fill) || progressScore(pos) > startScore) return true;
-    const k = positionKey(pos.bs, pos.hs, pos.fill, pos.locks);
+    const k = positionKey(pos.bs, pos.hs, pos.fill, pos.locks, pos.signs);
     if (seen.has(k)) continue;
     if (seen.size > PROGRESS_BUDGET) return null;
     seen.add(k);
@@ -1209,14 +1267,28 @@ function lockColors(bottles, lockedIndexes) {
   const outside = bottles.filter((_, i) => !lockedIndexes.includes(i));
   const candidates = Object.keys(POTIONS).filter(p => countOf(outside, p) >= BOTTLE_CAP);
   shuffle(candidates);
-  if (level.locks === 'same') return candidates.length ? lockedIndexes.map(() => candidates[0]) : null;
   return candidates.length >= lockedIndexes.length ? lockedIndexes.map((_, k) => candidates[k]) : null;
 }
 
-// Locked bottles start full; the rest share the remaining units and any slack.
+// Picks `level.lyrium` bottles to encase and as many others to hold a sign in
+// one of their inner segments; question-mark bottles take neither. Returns
+// null when too few bottles are deep enough to hold the signs.
+function encase(bottles, lockedIndexes) {
+  const count = level.lyrium ?? 0;
+  const free = bottles.flatMap((_, i) => lockedIndexes.includes(i) ? [] : [i]);
+  shuffle(free);
+  const holders = free.slice(count).filter(i => bottles[i].length >= 2).slice(0, count);
+  if (holders.length < count) return null;
+  return {
+    locks: free.slice(0, count).map(index => ({ index, lyrium: true, open: false })),
+    signs: holders.map(index => ({ index, at: Math.floor(Math.random() * (bottles[index].length - 1)), out: false })),
+  };
+}
+
+// Question-mark bottles start full; the rest share the remaining units and any slack.
 function dealBottles() {
   const pool = Object.entries(mix).flatMap(([potion, amount]) => Array(amount).fill(potion));
-  const lockCount = level.locks ? LOCK_COUNT : 0;
+  const lockCount = level.locks ?? 0;
   const openCount = level.bottles - level.emptyBottles - lockCount;
   for (;;) {
     shuffle(pool);
@@ -1228,10 +1300,11 @@ function dealBottles() {
     const bottles = dealt.map(d => d.bottle);
     const lockedIndexes = dealt.flatMap((d, i) => d.locked ? [i] : []);
     const colors = lockColors(bottles, lockedIndexes);
-    if (!colors) continue;
-    const locks = lockedIndexes.map((index, k) => ({ index, color: colors[k], open: false }));
+    const lyrium = encase(bottles, lockedIndexes);
+    if (!colors || !lyrium) continue;
+    const locks = [...lockedIndexes.map((index, k) => ({ index, color: colors[k], open: false })), ...lyrium.locks];
     for (let i = 0; i < level.emptyBottles; i++) bottles.push([]);
-    if (isSolvable(bottles, initialHidden(bottles), locks)) return { bottles, locks };
+    if (isSolvable(bottles, initialHidden(bottles), locks, lyrium.signs)) return { bottles, locks, signs: lyrium.signs };
   }
 }
 
@@ -1307,7 +1380,7 @@ function buildShelf() {
     slot.style.gridArea = `${Math.floor(i / level.cols) + 1} / ${(i % level.cols) + 1}`;
     const bottle = document.createElement('button');
     bottle.className = 'bottle';
-    bottle.innerHTML = '<span class="liquid"></span><img class="glass" src="assets/vial.png" alt=""><img class="cork" src="assets/cork.png" alt="">';
+    bottle.innerHTML = '<span class="liquid"></span><img class="glass" src="assets/vial.png" alt=""><img class="cork" src="assets/cork.png" alt=""><img class="casing" src="assets/lyrium-casing.png" alt="">';
     if (i === mugIndex()) {
       bottle.classList.add('mug');
       bottle.append(Object.assign(document.createElement('span'), { className: 'handle' }));
@@ -1433,15 +1506,24 @@ function lockMark(lock) {
   return mark;
 }
 
+const FREE_HINT = 'Bring an Inquisition sign to the top of its bottle to free it.';
+
+// Signs still floating in bottle `i`. They show even in hidden segments.
+function signsIn(i) {
+  return state.signs.filter(sign => sign.index === i && !sign.out);
+}
+
 function describeBottle(bottle, i) {
   if (state.choosing) return 'Bottle, not yet filled';
   const lock = lockAt(i);
-  if (lock) return `Hidden bottle. It opens when a bottle of ${POTIONS[lock.color].name} is full.`;
-  const kind = i === mugIndex() ? "Solas's mug" : 'Bottle';
+  if (lock && !lock.lyrium) return `Hidden bottle. It opens when a bottle of ${POTIONS[lock.color].name} is full.`;
+  const kind = lock ? 'Bottle encased in red lyrium' : i === mugIndex() ? "Solas's mug" : 'Bottle';
   if (!bottle.length) return `Empty ${kind.toLowerCase()}`;
   const hidden = state.hidden[i];
   const names = bottle.slice(hidden).map(p => POTIONS[p].name);
-  return `${kind}, bottom to top: ` + [...(hidden ? [`${hidden} hidden`] : []), ...names].join(', ');
+  const contents = `${kind}, bottom to top: ` + [...(hidden ? [`${hidden} hidden`] : []), ...names].join(', ');
+  const signs = signsIn(i).map(sign => ` An Inquisition sign floats in segment ${sign.at + 1} from the bottom.`).join('');
+  return lock ? `${contents}. ${FREE_HINT}` : contents + signs;
 }
 
 function revealHidden() {
@@ -1496,6 +1578,13 @@ function surfaceEl(potion) {
   return Object.assign(document.createElement('span'), { className: `surface p-${potion}` });
 }
 
+// An Inquisition sign floating in segment `at`; `className` places it.
+function signEl(at, className = 'sign') {
+  const sign = Object.assign(document.createElement('img'), { className, src: 'assets/inquisition-sign.png', alt: '' });
+  sign.style.setProperty('--at', at);
+  return sign;
+}
+
 function renderBottles(fresh) {
   if (bottleEls.length !== state.bottles.length) buildShelf();
   shelfEl.classList.toggle('aiming', state.aiming !== null);
@@ -1506,14 +1595,17 @@ function renderBottles(fresh) {
     const runs = runsOf(bottle.slice(hidden));
     const freshHere = fresh && fresh.index === i ? fresh : null;
     const lock = lockAt(i);
-    el.querySelector('.liquid').replaceChildren(...(lock
+    const questionMark = lock && !lock.lyrium;
+    el.querySelector('.liquid').replaceChildren(...(questionMark
       ? [lockMark(lock)]
       : [
         ...(hidden ? [hiddenLayer(hidden)] : []),
         ...runs.map((run, k) => layerEl(run, k === runs.length - 1, freshHere)),
         ...(runs.length ? [surfaceEl(runs[runs.length - 1].potion)] : []),
+        ...signsIn(i).map(sign => signEl(sign.at)),
       ]));
-    el.classList.toggle('locked', Boolean(lock));
+    el.classList.toggle('locked', Boolean(questionMark));
+    el.classList.toggle('encased', Boolean(lock?.lyrium));
     el.classList.toggle('unknown', state.choosing);
     el.classList.toggle('complete', isComplete(bottle, hidden));
     el.classList.toggle('sealed', isSealed(bottle, hidden));
@@ -1573,8 +1665,12 @@ function effectSpan(className, text = '') {
 //   reveal: the question mark bursts outward while the hidden contents fade in.
 //   blight: a dark wave rises through the bottle.
 //   drink:  the bottle tips back, its old top segment drains and a puff rises.
+//   extract: the sign in segment `at` rises out of the bottle.
+//   free:   the red lyrium flares and falls away.
 const EFFECTS = {
   reveal: (el, color) => [[el, effectSpan(`reveal-burst p-${color}`, '?')]],
+  extract: (el, at) => [[el, signEl(at, 'sign-rise')]],
+  free: el => [[el, Object.assign(document.createElement('img'), { className: 'casing shatter', src: 'assets/lyrium-casing.png', alt: '' })]],
   blight: el => [[el.querySelector('.liquid'), effectSpan('blight-wave')]],
   drink: (el, color) => [
     [el.querySelector('.liquid'), effectSpan(`layer drain p-${color}`)],
@@ -1584,15 +1680,16 @@ const EFFECTS = {
 const EFFECT_MS = 1300;
 const BLIGHT_COVER_MS = 660; // when the 1.1s blight wave reaches the top
 
-function queueEffect(kind, index, color, delayMs = 0) {
-  pendingEffects.push({ kind, index, color, delayMs });
+// `detail` is what the effect needs: a potion colour, or a sign's segment.
+function queueEffect(kind, index, detail, delayMs = 0) {
+  pendingEffects.push({ kind, index, detail, delayMs });
 }
 
 // Runs after the bottles are rendered, so the nodes land in the fresh DOM.
 function playEffects() {
-  for (const { kind, index, color, delayMs } of pendingEffects.splice(0)) {
+  for (const { kind, index, detail, delayMs } of pendingEffects.splice(0)) {
     const el = bottleEls[index];
-    const nodes = EFFECTS[kind](el, color);
+    const nodes = EFFECTS[kind](el, detail);
     el.style.setProperty('--fx-delay', `${delayMs}ms`);
     el.classList.add(`fx-${kind}`);
     for (const [parent, node] of nodes) parent.append(node);
@@ -1614,34 +1711,52 @@ function setStatus(text) {
 }
 
 function goalMessage() {
-  if (level.final) return 'The final brew! Only the top segment of each bottle can be seen, and three bottles stay hidden until you fill a bottle of their colour.';
   if (target) return `Fill the Great Flask with ${POTIONS[target].name}. Your companions can't help with this one.`;
-  return state.locks.length
-    ? 'Sort every potion into its own bottles. Fill a bottle of a question mark\'s colour to open its hidden bottle.'
-    : 'Sort every potion into its own bottles.';
+  return [
+    level.final && 'The final brew!',
+    'Sort every potion into its own bottles.',
+    level.locks && "Fill a bottle of a question mark's colour to open its hidden bottle.",
+    level.lyrium && `Bottles encased in red lyrium can't be used. ${FREE_HINT}`,
+    level.visibleTop && 'Only the top segment of each bottle can be seen.',
+  ].filter(Boolean).join(' ');
+}
+
+// e.g. "2 hidden bottles"
+function bottlesText(count, kind) {
+  return `${count} ${kind} ${count === 1 ? 'bottle' : 'bottles'}`;
 }
 
 function progressMessage() {
   if (target) return `${flaskTotal - state.fill} ${POTIONS[target].name} still to collect.`;
   const present = Object.keys(POTIONS).filter(p => countOf(state.bottles, p) > 0);
   const sorted = present.filter(p => isSorted(state.bottles, state.hidden, p)).length;
-  const closed = state.locks.filter(l => !l.open).length;
-  const hidden = closed ? ` ${closed} hidden ${closed === 1 ? 'bottle' : 'bottles'} still locked.` : '';
-  return `${sorted} of ${present.length} potions sorted.${hidden}`;
+  const closed = state.locks.filter(l => !l.open && !l.lyrium).length;
+  const encased = state.locks.filter(l => !l.open && l.lyrium).length;
+  const hidden = closed ? ` ${bottlesText(closed, 'hidden')} still locked.` : '';
+  const frozen = encased ? ` ${bottlesText(encased, 'encased')} still frozen.` : '';
+  return `${sorted} of ${present.length} potions sorted.${hidden}${frozen}`;
 }
 
-// Opens any lock whose colour now has a full bottle, and returns a line
-// announcing it ('' when nothing opened).
-// Newly opened bottles are queued so the next render can play their reveal.
+// Takes out any sign that reached the top and opens any lock that can now
+// open, and returns a line announcing it ('' when nothing opened). Each
+// change is queued so the next render can play it.
 function updateLocks() {
   const wasClosed = state.locks.filter(l => !l.open).map(l => l.index);
+  const signsBefore = state.signs;
   revealHidden();
-  state.locks = openLocks(state.bottles, state.hidden, state.locks);
+  state.signs = extractSigns(state.bottles, state.signs);
+  state.locks = openLocks(state.bottles, state.hidden, state.locks, state.signs);
+  state.signs.forEach((sign, k) => {
+    if (sign.out && !signsBefore[k].out) queueEffect('extract', sign.index, sign.at);
+  });
   const newly = state.locks.filter(l => l.open && wasClosed.includes(l.index));
-  for (const lock of newly) queueEffect('reveal', lock.index, lock.color);
-  const opened = newly.length;
-  if (!opened) return '';
-  return opened === 1 ? 'A hidden bottle opens! ' : `${opened} hidden bottles open! `;
+  for (const lock of newly) queueEffect(lock.lyrium ? 'free' : 'reveal', lock.index, lock.color);
+  const opened = newly.filter(l => !l.lyrium).length;
+  const freed = newly.length - opened;
+  return [
+    opened === 1 ? 'A hidden bottle opens! ' : opened ? `${opened} hidden bottles open! ` : '',
+    freed === 1 ? 'An Inquisition sign shatters the red lyrium! ' : freed ? `Inquisition signs shatter the red lyrium on ${freed} bottles! ` : '',
+  ].join('');
 }
 
 function stuckMessage() {
@@ -1717,6 +1832,7 @@ function snapshot() {
     bottles: state.bottles.map(b => b.slice()),
     hidden: state.hidden.slice(),
     locks: state.locks,
+    signs: state.signs,
     fill: state.fill,
     moves: state.moves,
     flaskTotal,
@@ -1837,6 +1953,7 @@ function rewind() {
   state.bottles = snap.bottles;
   state.hidden = snap.hidden;
   state.locks = snap.locks;
+  state.signs = snap.signs;
   state.fill = snap.fill;
   state.moves = snap.moves;
   flaskTotal = snap.flaskTotal;
@@ -1943,7 +2060,9 @@ function onBottleClick(i) {
   }
   const lock = lockAt(i);
   if (lock) {
-    setStatus(`This bottle is hidden. Fill a bottle of ${POTIONS[lock.color].name} to open it.`);
+    setStatus(lock.lyrium
+      ? `This bottle is encased in red lyrium. ${FREE_HINT}`
+      : `This bottle is hidden. Fill a bottle of ${POTIONS[lock.color].name} to open it.`);
     shake(bottleEls[i]);
     return;
   }
@@ -2064,9 +2183,9 @@ function showFinale() {
   $('#finale-again').focus();
 }
 
-function freshState(bottles, locks = []) {
+function freshState(bottles, locks = [], signs = []) {
   return {
-    bottles, hidden: initialHidden(bottles), locks, fill: 0, moves: 0,
+    bottles, hidden: initialHidden(bottles), locks, signs, fill: 0, moves: 0,
     mugPlaced: false, choosing: false, aiming: null, deadEnd: false,
   };
 }
@@ -2078,7 +2197,7 @@ function closeDialogs() {
 }
 
 function resetTo(deal) {
-  state = freshState(deal.bottles.map(b => b.slice()), deal.locks);
+  state = freshState(deal.bottles.map(b => b.slice()), deal.locks, deal.signs);
   flaskTotal = target ? mix[target] : 0;
   history = [];
   selected = null;
