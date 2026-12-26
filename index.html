@@ -1015,22 +1015,23 @@ function shuffle(arr) {
 // Depth-first search for a win without any companion skills. Pouring into the
 // flask is always tried first, since it never hurts. Deals that take too long
 // to prove are treated as unsolvable and reshuffled.
+// Open bottles are interchangeable, so they're sorted in the key; closed ones
+// keep their position because their lock belongs to that spot.
+function positionKey(bs, fill, locks) {
+  const closed = locks.filter(l => !l.open).map(l => l.index + ':' + bs[l.index].join(','));
+  const open = bs.filter((_, i) => !isClosed(locks, i)).map(b => b.join(',')).sort();
+  return fill + '#' + closed.join(';') + '#' + open.join('|');
+}
+
 // Searches for a win by pouring alone. Returns true or false, or null when it
 // ran out of budget before finding out either way.
 function solve(start, startLocks, startFill = 0, budget = 50000) {
   const seen = new Set();
   let gaveUp = false;
-  // Open bottles are interchangeable, so they're sorted in the key; closed ones
-  // keep their position because their lock belongs to that spot.
-  const key = (bs, fill, locks) => {
-    const closed = locks.filter(l => !l.open).map(l => l.index + ':' + bs[l.index].join(','));
-    const open = bs.filter((_, i) => !isClosed(locks, i)).map(b => b.join(',')).sort();
-    return fill + '#' + closed.join(';') + '#' + open.join('|');
-  };
 
   function search(bs, fill, locks) {
     if (isWon(bs, fill)) return true;
-    const k = key(bs, fill, locks);
+    const k = positionKey(bs, fill, locks);
     if (seen.has(k)) return false;
     if (seen.size > budget) {
       gaveUp = true;
@@ -1073,6 +1074,16 @@ function isSolvable(start, startLocks) {
 const DEAD_END_BUDGET = 20000;
 function isDeadEnd() {
   return solve(state.bottles, state.locks, state.fill, DEAD_END_BUDGET) === false;
+}
+
+// The player only counts as stuck once the position is a provable dead end and
+// they have either run out of pours or started going in circles (back to an
+// arrangement already seen this level). Until then they may try their pours.
+function updateStuck() {
+  const key = positionKey(state.bottles, state.fill, state.locks);
+  const revisited = state.visited.has(key);
+  state.visited.add(key);
+  state.deadEnd = (revisited || !hasAnyMove()) && isDeadEnd();
 }
 
 // Spreads `units` over `count` bottles: full ones, minus free slots taken at
@@ -1507,9 +1518,10 @@ function updateLocks() {
 
 function stuckMessage() {
   const helpers = COMPANIONS.filter(c => isUnlocked(c) && canUseSkill(c));
+  const opening = hasAnyMove() ? 'These pours only go in circles.' : 'There are no pours left.';
   return helpers.length
-    ? "There's no way forward by pouring alone. A companion's skill might help, or give up."
-    : `There's no way forward from here. Give up to return to the start of chapter ${chapterNumber(levelIndex)}.`;
+    ? `${opening} A companion's skill might help, or give up.`
+    : `${opening} Give up to return to the start of chapter ${chapterNumber(levelIndex)}.`;
 }
 
 function shake(el) {
@@ -1600,7 +1612,7 @@ function afterChange(message) {
     finishLevel();
     return;
   }
-  state.deadEnd = isDeadEnd();
+  updateStuck();
   renderSkills();
   giveUpBtn.classList.toggle('urge', isStuck());
   setStatus(state.deadEnd ? stuckMessage() : message);
@@ -1901,7 +1913,7 @@ function showFinale() {
 function freshState(bottles, locks = []) {
   return {
     bottles, hidden: initialHidden(bottles), locks, fill: 0, moves: 0,
-    mugPlaced: false, choosing: false, aiming: null, deadEnd: false,
+    mugPlaced: false, choosing: false, aiming: null, deadEnd: false, visited: new Set(),
   };
 }
 
@@ -1913,6 +1925,7 @@ function closeDialogs() {
 
 function resetTo(deal) {
   state = freshState(deal.bottles.map(b => b.slice()), deal.locks);
+  state.visited.add(positionKey(state.bottles, state.fill, state.locks));
   flaskTotal = target ? mix[target] : 0;
   history = [];
   selected = null;
