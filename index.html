@@ -772,7 +772,8 @@
     text-align: center;
     filter: drop-shadow(0 20px 30px rgba(0, 0, 0, 0.6));
   }
-  .card h2 { margin: 0 24px 10px; padding: 16px 30px; font-size: 1.25rem; }
+  /* Titles stay on one line, shrinking on narrow screens to fit the banner. */
+  .card h2 { margin: 0 0 10px; padding: 16px 28px; font-size: min(1.25rem, 5vw); white-space: nowrap; }
   .card p { margin: 0 0 20px; font-size: 1.1rem; white-space: pre-line; }
 
   /* Final level: segments below the top two are hidden until uncovered. */
