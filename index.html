@@ -13,13 +13,11 @@
     --ink: #eadfc8;
     --ink-dim: #a99b86;
     --gold: #e0b866;
-    --glass: rgba(210, 225, 255, 0.45);
-    --glass-fill: rgba(255, 255, 255, 0.05);
     --bottle-w: 50px;
-    --bottle-h: 124px;
+    /* The vial pictures are 117 wide; the small one is 318 tall, the great flask 654. */
+    --bottle-h: calc(var(--bottle-w) * 318 / 117);
     --row-gap: 22px;
     --col-gap: 18px;
-    --flask-w: 140px;
   }
 
   .p-blood   { --c: #b3122a; }
@@ -135,70 +133,85 @@
   /* ---------- small bottles ---------- */
   .slot { position: relative; width: var(--bottle-w); height: var(--bottle-h); }
 
-  .bottle {
+  /* A vial is its picture over the liquid. The picture is drawn from slightly
+     above, so the bottom, the surface and the line between two potions are
+     ellipses --ell tall (cqw: a share of the vial's width). The surface oval
+     is drawn a little deeper, --top-ell, so it reads like the vial's opening. */
+  .bottle, .flask {
     all: unset;
     position: absolute;
     inset: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+    container-type: inline-size;
+    --ell: 9.4cqw;
+    --top-ell: 12cqw;
+    --liq-bottom: 4.4%;
+    --liq-h: 61.5%;
     cursor: pointer;
+  }
+  .bottle {
     transform-origin: 50% 0;
     transition: transform 0.3s ease;
   }
-  .bottle:focus-visible .glass { outline: 2px solid var(--gold); outline-offset: 3px; }
 
-  .lip {
-    width: 70%;
-    height: 9px;
-    border-radius: 4px;
-    border: 2px solid var(--glass);
-    background: var(--glass-fill);
-  }
-
-  .glass {
-    position: relative;
-    flex: 1;
+  .glass, .cork {
+    position: absolute;
+    inset: 0;
     width: 100%;
-    margin-top: -1px;
-    border: 2px solid var(--glass);
-    border-top-width: 1px;
-    border-radius: 6px 6px 24px 24px;
-    background: var(--glass-fill);
-    overflow: hidden;
-    box-shadow: inset 6px 0 10px -6px rgba(255, 255, 255, 0.35);
-    transition: box-shadow 0.25s;
+    height: 100%;
+    pointer-events: none;
+    transition: filter 0.25s;
   }
+  .glass { z-index: 1; }
+  :is(.bottle, .flask):focus-visible .glass { filter: drop-shadow(0 0 4px var(--gold)) drop-shadow(0 0 2px var(--gold)); }
 
+  /* Clipped to the inside of the glass, with room above for the surface. */
   .liquid {
     position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 90%;
+    left: 11%;
+    width: 78%;
+    bottom: var(--liq-bottom);
+    height: var(--liq-h);
     display: flex;
     flex-direction: column-reverse;
+    clip-path: inset(calc(-1 * var(--top-ell)) 0 0 0 round 0 0 50% 50% / 0 0 var(--ell) var(--ell));
   }
 
-  /* One layer per run of the same potion, so the animated textures flow without seams. */
+  /* One layer per run of the same potion, so the animated textures flow
+     without seams. Each reaches --ell below its share, curving over the one beneath. */
   .layer {
     position: relative;
     flex: none;
     overflow: hidden;
+    margin-bottom: calc(-1 * var(--ell));
+    border-radius: 0 0 50% 50% / 0 0 var(--ell) var(--ell);
     background: var(--c);
   }
-  .layer:last-child { box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.22); }
   .layer.fresh { animation: rise 0.42s ease-out; }
 
+  /* The top of the liquid, seen from above; `order` keeps it above the layers. */
+  .surface {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    order: 1;
+    height: calc(2 * var(--top-ell));
+    margin-bottom: calc(-1 * var(--top-ell));
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--c) 80%, black);
+    border-top-color: color-mix(in srgb, var(--c) 60%, white);
+    background:
+      radial-gradient(ellipse 60% 55% at 50% 55%, color-mix(in srgb, var(--c) 55%, white), color-mix(in srgb, var(--c) 80%, white));
+  }
+  .surface.p-blight { border-color: #6a1520; background: radial-gradient(ellipse 70% 60% at 50% 60%, #6a0e18, #3a0509); }
+
   .bottle.selected { transform: translateY(-16px); }
-  .bottle.selected .glass { box-shadow: 0 0 16px rgba(224, 184, 102, 0.65), inset 6px 0 10px -6px rgba(255,255,255,.35); }
-  .bottle.complete .glass { box-shadow: 0 0 12px rgba(255, 255, 255, 0.25), inset 6px 0 10px -6px rgba(255,255,255,.35); }
+  .bottle.selected .glass { filter: drop-shadow(0 0 6px rgba(224, 184, 102, 0.9)); }
+  .bottle.complete .glass { filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.35)); }
   .bottle.sealed { cursor: default; }
   #shelf.aiming .bottle { cursor: crosshair; }
 
   /* Hidden bottles: contents covered by a question mark in the lock colour. */
   .bottle.locked { cursor: not-allowed; }
-  .bottle.locked .glass { background: rgba(255, 255, 255, 0.08); }
   .lock-mark {
     position: absolute;
     inset: 0;
@@ -256,8 +269,7 @@
     100% { transform: scale(2.2); opacity: 0; }
   }
   @keyframes reveal-flash {
-    0% { box-shadow: 0 0 30px rgba(255, 240, 200, 0.95), inset 0 0 24px rgba(255, 255, 255, 0.7); }
-    100% { box-shadow: inset 6px 0 10px -6px rgba(255, 255, 255, 0.35); }
+    0% { filter: drop-shadow(0 0 12px rgba(255, 240, 200, 0.95)) brightness(1.8); }
   }
   @keyframes reveal-in {
     from { opacity: 0; filter: brightness(2.4); }
@@ -285,13 +297,17 @@
     100% { height: 110%; opacity: 0; }
   }
   @keyframes blight-glow {
-    45% { box-shadow: 0 0 18px rgba(170, 20, 30, 0.9), inset 0 0 14px rgba(120, 0, 10, 0.8); }
+    45% { filter: drop-shadow(0 0 8px rgba(170, 20, 30, 0.95)); }
   }
 
   /* The Grey Warden drinks: the bottle tips back, the top drains, a puff rises. */
   .bottle.fx-drink { animation: drink-tilt 1s ease-in-out; }
+  /* The sip sits on top of everything, over the new surface, until it drains. */
   .layer.drink-sip {
-    height: 25%;
+    order: 2;
+    z-index: 2;
+    height: calc(25% + var(--ell));
+    box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.3);
     animation: sip-drain 0.6s ease-in 0.25s forwards;
   }
   .drink-puff {
@@ -310,7 +326,7 @@
   @keyframes drink-tilt {
     30%, 65% { translate: 0 -12px; rotate: -16deg; }
   }
-  @keyframes sip-drain { to { height: 0; } }
+  @keyframes sip-drain { to { height: 0; margin-bottom: 0; } }
   @keyframes drink-puff {
     0% { opacity: 0.9; transform: translateY(0) scale(0.6); }
     100% { opacity: 0; transform: translateY(-36px) scale(1.7); }
@@ -321,17 +337,7 @@
   button.action.aiming { background: rgba(224, 184, 102, 0.25); border-color: var(--gold); }
 
   .cork {
-    position: absolute;
-    top: -9px;
-    left: 50%;
-    width: 52%;
-    height: 17px;
-    translate: -50% 0;
-    border-radius: 4px 4px 3px 3px;
-    background:
-      radial-gradient(circle at 30% 40%, rgba(60,30,10,.5) 0 1px, transparent 2px) 0 0 / 6px 5px,
-      linear-gradient(90deg, #7a4f2a, #b07a45 45%, #8a5a30);
-    box-shadow: 0 2px 3px rgba(0, 0, 0, 0.5);
+    z-index: 2;
     opacity: 0;
     transform: translateY(-14px);
     transition: opacity 0.2s, transform 0.25s cubic-bezier(.3,1.6,.6,1);
@@ -339,32 +345,24 @@
   .bottle.complete .cork { opacity: 1; transform: none; }
   .bottle.pouring { z-index: 10; transition: transform 0.3s ease-in-out; }
 
-  /* Solas's travel mug: shorter, wider rim, leather band and a handle */
-  .bottle.mug .lip {
-    width: 100%;
-    height: 10px;
-    margin-top: 28px;
-    border-color: #b58a55;
-    background: rgba(181, 138, 85, 0.35);
-    border-radius: 5px 5px 2px 2px;
-  }
-  .bottle.mug .glass { border-color: #b58a55; border-radius: 4px 4px 12px 12px; }
-  .bottle.mug .glass::after {
+  /* Solas's travel mug: a leather band round the vial and a handle */
+  .bottle.mug::after {
     content: "";
     position: absolute;
-    left: 0;
-    right: 0;
-    top: 30%;
+    left: 7%;
+    right: 7%;
+    top: 40%;
     height: 9px;
-    z-index: 1;
+    z-index: 2;
+    border-radius: 2px;
     background: linear-gradient(90deg, #5c3b20, #8a5d34 50%, #5c3b20);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
   }
   .bottle.mug .cork { display: none; }
   .handle {
     position: absolute;
-    right: -12px;
-    top: 52%;
+    right: -10px;
+    top: 46%;
     width: 14px;
     height: 32px;
     border: 4px solid #b58a55;
@@ -475,53 +473,31 @@
 
   /* ---------- great flask ---------- */
   .flask-area {
+    --area-h: calc(var(--rows, 4) * var(--bottle-h) + (var(--rows, 4) - 1) * var(--row-gap));
     display: flex;
-    gap: 14px;
     flex: none;
-    height: calc(var(--rows, 4) * var(--bottle-h) + (var(--rows, 4) - 1) * var(--row-gap));
+    height: var(--area-h);
   }
   .flask-area[hidden] { display: none; }
-  .flask-slot { position: relative; width: var(--flask-w); height: 100%; }
-
-  .flask {
-    all: unset;
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    cursor: pointer;
-  }
-  .flask .lip { width: 46%; height: 12px; }
-  .flask .neck {
-    width: 36%;
-    height: 34px;
-    margin-top: -1px;
-    border: 2px solid var(--glass);
-    border-top: none;
-    border-bottom: none;
-    background: var(--glass-fill);
-  }
-  .flask .glass { border-radius: 34px 34px 64px 64px; border-top-width: 2px; }
-  .flask .liquid { height: 94%; display: block; }
-  .flask:focus-visible .glass { outline: 2px solid var(--gold); outline-offset: 3px; }
+  .flask-slot { position: relative; width: calc(var(--area-h) * 117 / 654); height: 100%; }
+  .flask:not(.choice) { --liq-bottom: 2.1%; --liq-h: 85.8%; }
+  .flask .liquid { display: block; }
   .flask.ready .glass,
-  .flask.choice:hover .glass { box-shadow: 0 0 18px rgba(224, 184, 102, 0.4), inset 6px 0 10px -6px rgba(255,255,255,.35); }
-  /* While choosing, the flask column holds a 2×3 grid of smaller flasks. */
+  .flask.choice:hover .glass { filter: drop-shadow(0 0 7px rgba(224, 184, 102, 0.8)); }
+  /* While choosing, the flask column holds a 2×3 grid of small vials. */
   .flask-area.choosing {
+    --choice-gap: 12px;
     display: grid;
-    grid-template-columns: repeat(2, calc(var(--flask-w) * 0.62));
+    grid-template-columns: repeat(2, calc((var(--area-h) - 2 * var(--choice-gap)) / 3 * 117 / 318));
     grid-template-rows: repeat(3, 1fr);
-    gap: 12px 10px;
+    gap: var(--choice-gap) 10px;
   }
   .flask-area.choosing .flask-slot { width: auto; height: auto; }
-  .flask.choice .neck { height: 14px; }
-  .flask.choice .glass { border-radius: 16px 16px 30px 30px; }
   .flask.choice .label { padding: 0 2px; font-size: 0.75rem; color: #fff; }
 
   /* Before a flask is chosen, the shelf holds unknown empty bottles. */
   .bottle.unknown { cursor: default; }
-  .bottle.unknown .glass::before {
+  .bottle.unknown .liquid::before {
     content: "?";
     position: absolute;
     inset: 0;
@@ -544,6 +520,15 @@
     transition: height 0.42s ease-out;
     background: var(--c);
   }
+  .flask .surface {
+    position: absolute;
+    left: 0;
+    right: 0;
+    margin: 0;
+    z-index: 1;
+    transition: bottom 0.42s ease-out;
+  }
+  .flask .surface[hidden] { display: none; }
   .label {
     z-index: 2;
     display: flex;
@@ -725,10 +710,8 @@
     .finale-party .figure { height: 96px; }
     :root {
       --bottle-w: 40px;
-      --bottle-h: 108px;
       --row-gap: 18px;
       --col-gap: 10px;
-      --flask-w: 92px;
     }
     h1 { font-size: 1.3rem; }
     .table { gap: 16px; }
@@ -1248,7 +1231,7 @@ function buildShelf() {
     slot.className = 'slot';
     const bottle = document.createElement('button');
     bottle.className = 'bottle';
-    bottle.innerHTML = '<span class="lip"></span><span class="cork"></span><span class="glass"><span class="liquid"></span></span>';
+    bottle.innerHTML = '<span class="liquid"></span><img class="glass" src="assets/vial.png" alt=""><img class="cork" src="assets/cork.png" alt="">';
     if (i === mugIndex()) {
       bottle.classList.add('mug');
       bottle.append(Object.assign(document.createElement('span'), { className: 'handle' }));
@@ -1260,23 +1243,25 @@ function buildShelf() {
   });
 }
 
-function flaskEl(potion, onClick) {
+// `art` is the vial picture: the tall one for the great flask, the small one for choices.
+function flaskEl(potion, onClick, art) {
   const slot = document.createElement('div');
   slot.className = 'flask-slot';
   const button = document.createElement('button');
   button.className = 'flask';
-  button.innerHTML = '<span class="lip"></span><span class="neck"></span><span class="glass"><span class="liquid"></span></span>';
+  button.innerHTML = `<span class="liquid"></span><img class="glass" src="assets/${art}.png" alt="">`;
   const liquid = button.querySelector('.liquid');
   const make = cls => {
     const el = document.createElement('span');
     el.className = `${cls} p-${potion}`;
     el.style.setProperty('--clock', clockDelay());
     el.style.bottom = '0';
-    if (cls !== 'fill') el.style.height = '100%';
+    if (cls === 'ghost' || cls === 'label') el.style.height = '100%';
+    el.hidden = cls === 'surface';
     return el;
   };
-  const parts = { slot, button, liquid, ghost: make('ghost'), fill: make('fill'), label: make('label') };
-  liquid.append(parts.ghost, parts.fill, parts.label);
+  const parts = { slot, button, liquid, ghost: make('ghost'), fill: make('fill'), surface: make('surface'), label: make('label') };
+  liquid.append(parts.ghost, parts.fill, parts.surface, parts.label);
   button.addEventListener('click', onClick);
   slot.append(button);
   return parts;
@@ -1286,7 +1271,7 @@ function buildFlask() {
   flaskAreaEl.hidden = !target;
   flaskAreaEl.classList.remove('choosing');
   if (!target) return;
-  flaskParts = flaskEl(target, onFlaskClick);
+  flaskParts = flaskEl(target, onFlaskClick, 'vial-tall');
   flaskAreaEl.replaceChildren(flaskParts.slot);
 }
 
@@ -1294,7 +1279,7 @@ function buildChoices(choices) {
   flaskAreaEl.hidden = false;
   flaskAreaEl.classList.add('choosing');
   flaskAreaEl.replaceChildren(...choices.map(potion => {
-    const parts = flaskEl(potion, () => chooseTarget(potion));
+    const parts = flaskEl(potion, () => chooseTarget(potion), 'vial');
     parts.label.textContent = POTIONS[potion].name;
     parts.button.classList.add('choice');
     parts.button.setAttribute('aria-label', `Brew ${POTIONS[potion].name}`);
@@ -1383,10 +1368,15 @@ function revealHidden() {
   state.hidden = state.hidden.map((h, i) => hiddenAfter(state.bottles[i], h));
 }
 
+// A layer's height: its share of the bottle, plus the curve it laps over the one beneath.
+function unitsHeight(count) {
+  return `calc(${(count / BOTTLE_CAP) * 100}% + var(--ell))`;
+}
+
 function hiddenLayer(count) {
   const layer = document.createElement('span');
   layer.className = 'layer hidden-unit';
-  layer.style.height = `${(count / BOTTLE_CAP) * 100}%`;
+  layer.style.height = unitsHeight(count);
   layer.textContent = '?';
   return layer;
 }
@@ -1412,14 +1402,18 @@ function runsOf(bottle) {
 function layerEl(run, isTop, fresh) {
   const layer = document.createElement('span');
   layer.className = `layer p-${run.potion}`;
-  layer.style.height = `${(run.count / BOTTLE_CAP) * 100}%`;
+  layer.style.height = unitsHeight(run.count);
   layer.style.setProperty('--clock', clockDelay());
   if (isTop && fresh) {
     const before = Math.max(run.count - fresh.count, 0);
     layer.classList.add('fresh');
-    layer.style.setProperty('--from', `${(before / BOTTLE_CAP) * 100}%`);
+    layer.style.setProperty('--from', unitsHeight(before));
   }
   return layer;
+}
+
+function surfaceEl(potion) {
+  return Object.assign(document.createElement('span'), { className: `surface p-${potion}` });
 }
 
 function renderBottles(fresh) {
@@ -1437,6 +1431,7 @@ function renderBottles(fresh) {
       : [
         ...(hidden ? [hiddenLayer(hidden)] : []),
         ...runs.map((run, k) => layerEl(run, k === runs.length - 1, freshHere)),
+        ...(runs.length ? [surfaceEl(runs[runs.length - 1].potion)] : []),
       ]));
     el.classList.toggle('locked', Boolean(lock));
     el.classList.toggle('unknown', state.choosing);
@@ -1450,7 +1445,10 @@ function renderBottles(fresh) {
 
 function renderFlask() {
   if (!target) return;
-  flaskParts.fill.style.height = `${(state.fill / flaskTotal) * 100}%`;
+  const filled = (state.fill / flaskTotal) * 100;
+  flaskParts.fill.style.height = `${filled}%`;
+  flaskParts.surface.style.bottom = `calc(${filled}% - var(--top-ell))`;
+  flaskParts.surface.hidden = state.fill === 0;
   flaskParts.label.textContent = `${POTIONS[target].name} ${state.fill} / ${flaskTotal}`;
   flaskParts.button.setAttribute('aria-label', `Great flask: ${flaskParts.label.textContent}`);
   flaskParts.button.classList.toggle('ready', selected !== null && flaskPourAmount(state.bottles[selected], state.fill, state.hidden[selected]) > 0);
@@ -1497,7 +1495,7 @@ function effectSpan(className, text = '') {
 //   drink:  the bottle tips back, its old top segment drains and a puff rises.
 const EFFECTS = {
   reveal: (el, color) => [[el, effectSpan(`reveal-burst p-${color}`, '?')]],
-  blight: el => [[el.querySelector('.glass'), effectSpan('blight-wave')]],
+  blight: el => [[el.querySelector('.liquid'), effectSpan('blight-wave')]],
   drink: (el, color) => [
     [el.querySelector('.liquid'), effectSpan(`layer drink-sip p-${color}`)],
     [el, effectSpan(`drink-puff p-${color}`)],
