@@ -42,12 +42,13 @@
     justify-content: center;
   }
 
-  /* Each chapter has its own scene; the final chapter shares the fifth's for now. */
+  /* Each chapter has its own scene. */
   body[data-chapter="1"] { --scene: url("backgrounds/1.jpeg"); }
   body[data-chapter="2"] { --scene: url("backgrounds/2.jpeg"); }
   body[data-chapter="3"] { --scene: url("backgrounds/3.jpeg"); }
   body[data-chapter="4"] { --scene: url("backgrounds/4.jpeg"); }
-  body:is([data-chapter="5"], [data-chapter="6"]) { --scene: url("backgrounds/5.jpeg"); }
+  body[data-chapter="5"] { --scene: url("backgrounds/5.jpeg"); }
+  body[data-chapter="6"] { --scene: url("backgrounds/6.jpeg"); }
 
   #app {
     width: 100%;
