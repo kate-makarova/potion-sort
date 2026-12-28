@@ -5,7 +5,8 @@ Sort the mixed-up potions into their own bottles, brew great flasks to bring
 your companions back to the party, and use their skills to get through six
 chapters of a treacherous valley.
 
-Play it in the browser: https://kate-makarova.github.io/potion-sort/
+Play it in the browser at https://potion-sort.cuento.ca/ or
+https://kate-makarova.github.io/potion-sort/
 
 ## Running locally
 
